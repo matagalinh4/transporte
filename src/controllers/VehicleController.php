@@ -1,0 +1,157 @@
+<?php
+class VehicleController {
+    public static function list(): void {
+        Auth::requireRole('ADMIN', 'REVIEWER');
+        $pdo = Database::pdo();
+        $rows = $pdo->query(
+            "SELECT v.id, v.plate, v.brand, v.model, v.year, v.status,
+                    v.current_odometer, v.last_revision_odometer, v.revision_threshold_km,
+                    (SELECT u.name FROM trips t JOIN users u ON u.id = t.driver_id
+                      WHERE t.vehicle_id = v.id ORDER BY t.started_at DESC LIMIT 1) AS last_driver
+               FROM vehicles v
+              ORDER BY FIELD(v.status,'MAINTENANCE','AWAITING_REVISION','IN_ROUTE','AVAILABLE','INACTIVE'), v.plate"
+        )->fetchAll();
+
+        // último revisor por veículo (protegido: a tabela inspections pode não existir)
+        $reviewers = [];
+        try {
+            $rv = $pdo->query(
+                "SELECT i.vehicle_id, u.name
+                   FROM inspections i
+                   JOIN users u ON u.id = i.reviewer_id
+                   JOIN (SELECT vehicle_id, MAX(created_at) AS mx FROM inspections GROUP BY vehicle_id) last
+                     ON last.vehicle_id = i.vehicle_id AND last.mx = i.created_at"
+            )->fetchAll();
+            foreach ($rv as $r) { $reviewers[$r['vehicle_id']] = $r['name']; }
+        } catch (Throwable $e) { /* sem inspeções ainda */ }
+
+        foreach ($rows as &$row) { $row['last_reviewer'] = $reviewers[$row['id']] ?? null; }
+        unset($row);
+
+        echo json_encode(['vehicles' => $rows]);
+    }
+
+    public static function available(): void {
+        Auth::requireRole('DRIVER');
+        $pdo = Database::pdo();
+        $rows = $pdo->query(
+            "SELECT v.id, v.plate, v.brand, v.model, v.year, v.current_odometer,
+                    (SELECT u.name FROM trips t JOIN users u ON u.id = t.driver_id
+                      WHERE t.vehicle_id = v.id ORDER BY t.started_at DESC LIMIT 1) AS last_driver,
+                    (SELECT t.started_at FROM trips t
+                      WHERE t.vehicle_id = v.id ORDER BY t.started_at DESC LIMIT 1) AS last_driver_at
+               FROM vehicles v WHERE v.status = 'AVAILABLE' ORDER BY v.plate"
+        )->fetchAll();
+
+        $rev = [];
+        try {
+            $rv = $pdo->query(
+                "SELECT i.vehicle_id, u.name, i.created_at
+                   FROM inspections i
+                   JOIN users u ON u.id = i.reviewer_id
+                   JOIN (SELECT vehicle_id, MAX(created_at) AS mx FROM inspections GROUP BY vehicle_id) last
+                     ON last.vehicle_id = i.vehicle_id AND last.mx = i.created_at"
+            )->fetchAll();
+            foreach ($rv as $r) { $rev[$r['vehicle_id']] = ['name' => $r['name'], 'at' => $r['created_at']]; }
+        } catch (Throwable $e) { /* sem inspeções ainda */ }
+
+        foreach ($rows as &$row) {
+            $row['last_reviewer']    = $rev[$row['id']]['name'] ?? null;
+            $row['last_reviewer_at'] = $rev[$row['id']]['at'] ?? null;
+        }
+        unset($row);
+        echo json_encode(['vehicles' => $rows]);
+    }
+
+    public static function create(array $b): void {
+        Auth::requireRole('ADMIN');
+        foreach (['plate', 'brand', 'model', 'year'] as $f) {
+            if (empty($b[$f])) { http_response_code(422); echo json_encode(['error' => "Campo obrigatório: $f"]); return; }
+        }
+        $pdo = Database::pdo();
+        $ex = $pdo->prepare('SELECT 1 FROM vehicles WHERE plate = ?');
+        $ex->execute([strtoupper(trim($b['plate']))]);
+        if ($ex->fetch()) { http_response_code(409); echo json_encode(['error' => 'Placa já cadastrada']); return; }
+
+        $id = Database::uuid();
+        $pdo->prepare(
+            'INSERT INTO vehicles (id,plate,brand,model,year,current_odometer,revision_threshold_km)
+             VALUES (?,?,?,?,?,?,?)'
+        )->execute([
+            $id, strtoupper(trim($b['plate'])), $b['brand'], $b['model'], (int)$b['year'],
+            (int)($b['currentOdometer'] ?? 0), (int)($b['revisionThresholdKm'] ?? 10000),
+        ]);
+        http_response_code(201);
+        echo json_encode(['id' => $id]);
+    }
+
+    public static function update(string $id, array $b): void {
+        Auth::requireRole('ADMIN');
+        $pdo = Database::pdo();
+        $ex = $pdo->prepare('SELECT 1 FROM vehicles WHERE id = ?');
+        $ex->execute([$id]);
+        if (!$ex->fetch()) { http_response_code(404); echo json_encode(['error' => 'Veículo não encontrado']); return; }
+
+        $map = [
+            'brand' => 'brand', 'model' => 'model', 'year' => 'year',
+            'revisionThresholdKm' => 'revision_threshold_km', 'currentOdometer' => 'current_odometer',
+        ];
+        $intCols = ['year', 'revision_threshold_km', 'current_odometer'];
+        $set = []; $vals = [];
+        foreach ($map as $k => $col) {
+            if (array_key_exists($k, $b)) {
+                $set[] = "$col = ?";
+                $vals[] = in_array($col, $intCols, true) ? (int)$b[$k] : $b[$k];
+            }
+        }
+        if (!$set) { http_response_code(422); echo json_encode(['error' => 'Nada para atualizar']); return; }
+        $vals[] = $id;
+        $pdo->prepare('UPDATE vehicles SET ' . implode(', ', $set) . ' WHERE id = ?')->execute($vals);
+        echo json_encode(['id' => $id, 'updated' => true]);
+    }
+
+    public static function inactivate(string $id): void {
+        Auth::requireRole('ADMIN');
+        $pdo = Database::pdo();
+        $st = $pdo->prepare('SELECT status FROM vehicles WHERE id = ?');
+        $st->execute([$id]);
+        $v = $st->fetch();
+        if (!$v) { http_response_code(404); echo json_encode(['error' => 'Veículo não encontrado']); return; }
+        if ($v['status'] === 'IN_ROUTE') { http_response_code(409); echo json_encode(['error' => 'Veículo em rota não pode ser inativado']); return; }
+        $pdo->prepare("UPDATE vehicles SET status='INACTIVE' WHERE id=?")->execute([$id]);
+        echo json_encode(['id' => $id, 'status' => 'INACTIVE']);
+    }
+
+    public static function activate(string $id): void {
+        Auth::requireRole('ADMIN');
+        $pdo = Database::pdo();
+        $st = $pdo->prepare('SELECT status FROM vehicles WHERE id = ?');
+        $st->execute([$id]);
+        $v = $st->fetch();
+        if (!$v) { http_response_code(404); echo json_encode(['error' => 'Veículo não encontrado']); return; }
+        if ($v['status'] !== 'INACTIVE') { http_response_code(409); echo json_encode(['error' => 'Só veículos inativos podem ser reativados']); return; }
+        $pdo->prepare("UPDATE vehicles SET status='AVAILABLE' WHERE id=?")->execute([$id]);
+        echo json_encode(['id' => $id, 'status' => 'AVAILABLE']);
+    }
+
+    public static function sendToReview(string $id): void {
+        $u = Auth::requireRole('ADMIN', 'REVIEWER');
+        $pdo = Database::pdo();
+        try {
+            $pdo->beginTransaction();
+            $st = $pdo->prepare('SELECT status FROM vehicles WHERE id = ? FOR UPDATE');
+            $st->execute([$id]);
+            $v = $st->fetch();
+            if (!$v) { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Veículo não encontrado']); return; }
+            if ($v['status'] !== 'AVAILABLE') { $pdo->rollBack(); http_response_code(409); echo json_encode(['error' => 'Só veículos disponíveis podem ser enviados para revisão']); return; }
+            $pdo->prepare("UPDATE vehicles SET status='AWAITING_REVISION' WHERE id=?")->execute([$id]);
+            $pdo->prepare('INSERT INTO maintenance_orders (id,vehicle_id,reason,opened_by_id) VALUES (?,?,?,?)')
+                ->execute([Database::uuid(), $id, 'Revisão solicitada manualmente', $u['sub']]);
+            $pdo->commit();
+            echo json_encode(['id' => $id, 'status' => 'AWAITING_REVISION']);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            http_response_code(500); echo json_encode(['error' => 'Falha ao enviar para revisão']);
+        }
+    }
+}

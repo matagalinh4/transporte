@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Controle de Frota</title>
+<script>try{if(localStorage.getItem('fleet_theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
+<style>
+  :root{
+    --bg:#f1f5f9; --card:#fff; --line:#e2e8f0; --ink:#0f172a; --muted:#64748b;
+    --brand:#1e293b; --brand2:#334155; --accent:#2563eb;
+    --ok-fg:#15803d; --ok-bg:#dcfce7; --route-fg:#1d4ed8; --route-bg:#dbeafe;
+    --maint-fg:#b91c1c; --maint-bg:#fee2e2; --rev-fg:#b45309; --rev-bg:#fef3c7;
+    --off-fg:#475569; --off-bg:#e2e8f0; --pend-fg:#7c3aed; --pend-bg:#ede9fe;
+  }
+  html.dark{
+    --bg:#0f172a; --card:#1e293b; --line:#334155; --ink:#e2e8f0; --muted:#94a3b8;
+    --brand:#0b1220; --brand2:#1e293b;
+  }
+  html.dark input,html.dark select,html.dark .role-btn,html.dark .drawer-panel,html.dark nav,html.dark .btn-sec,html.dark .mini,html.dark table,html.dark .rep-chip,html.dark .modal,html.dark .umtoggle button,html.dark .ci-btns button{background:var(--card)}
+  html.dark input,html.dark select{color:var(--ink)}
+  html.dark .role-btn:hover,html.dark .drawer-item:hover,html.dark th,html.dark .rep-table tbody tr:nth-child(even),html.dark .pill{background:#0f172a}
+  html.dark .area-tag{background:rgba(37,99,235,.18);border-color:#2563eb;color:#93c5fd}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh}
+  .hidden{display:none!important}
+  .login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+  .login-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:32px;width:100%;max-width:380px;box-shadow:0 10px 30px rgba(15,23,42,.08)}
+  .login-card h1{font-size:20px;margin-bottom:4px}.login-card p{color:var(--muted);font-size:13px;margin-bottom:22px}
+  label{display:block;font-size:13px;font-weight:600;margin:14px 0 6px}
+  input,select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:9px;font-size:14px;outline:none;background:#fff}
+  input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+  .btn{padding:12px;border:0;border-radius:9px;background:var(--accent);color:#fff;font-size:14px;font-weight:600;cursor:pointer}
+  .btn:hover{background:#1d4ed8}.btn:disabled{opacity:.6}.btn-block{width:100%;margin-top:20px}
+  .role-btn{width:100%;display:flex;align-items:center;gap:12px;padding:15px 16px;margin-top:10px;border:1px solid var(--line);background:#fff;border-radius:11px;font-size:15px;font-weight:600;cursor:pointer;color:var(--ink);text-align:left}
+  .role-btn:hover{border-color:var(--accent);color:var(--accent);background:#f8fafc}
+  .area-tag{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;color:var(--accent);background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:11px 14px;margin-bottom:18px}
+  .area-tag .ico{font-size:18px}
+  .role-btn .ico{font-size:20px}
+  .btn.green{background:var(--ok-fg)}.btn.green:hover{background:#166534}.btn.red{background:var(--maint-fg)}.btn.red:hover{background:#991b1b}
+  .msg{margin-top:14px;font-size:13px;padding:10px 12px;border-radius:8px;display:none}
+  .msg.err{display:block;background:var(--maint-bg);color:var(--maint-fg)}
+
+  header{background:var(--brand);color:#fff;padding:14px 22px;display:flex;align-items:center;justify-content:space-between}
+  header .title{font-size:16px;font-weight:700}.header .right{}
+  header .right{display:flex;align-items:center;gap:14px;font-size:13px}
+  header .role{background:var(--brand2);padding:4px 10px;border-radius:20px}
+  .logout{background:transparent;border:1px solid #475569;color:#cbd5e1;padding:6px 12px;border-radius:7px;cursor:pointer;font-size:13px}
+  .logout:hover{background:#475569;color:#fff}
+  .hamburger{background:transparent;border:0;color:#fff;font-size:22px;cursor:pointer;line-height:1;padding:2px 8px}
+  .hamburger-fixed{position:fixed;top:14px;left:14px;z-index:90;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;width:42px;height:42px;box-shadow:0 2px 8px rgba(15,23,42,.08)}
+  .drawer{position:fixed;inset:0;z-index:100}.drawer.hidden{display:none}
+  .drawer-bg{position:absolute;inset:0;background:rgba(15,23,42,.5)}
+  .drawer-panel{position:absolute;top:0;left:0;bottom:0;width:260px;background:#fff;box-shadow:2px 0 24px rgba(0,0,0,.25);padding:16px;display:flex;flex-direction:column;gap:4px}
+  .drawer-head{font-weight:700;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;padding:6px 10px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+  .drawer-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:transparent;border:0;padding:14px 12px;border-radius:10px;font-size:15px;font-weight:600;color:var(--ink);cursor:pointer}
+  .drawer-item:hover{background:#f1f5f9}.drawer-item.danger{color:var(--maint-fg)}.drawer-item.danger:hover{background:var(--maint-bg)}
+  nav{background:#fff;border-bottom:1px solid var(--line);padding:0 22px;display:flex;gap:4px}
+  nav button{background:transparent;border:0;border-bottom:3px solid transparent;padding:14px 16px;font-size:14px;font-weight:600;color:var(--muted);cursor:pointer}
+  nav button.active{color:var(--accent);border-bottom-color:var(--accent)}
+
+  main{max-width:1100px;margin:0 auto;padding:24px 22px 60px}
+  .toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+  .toolbar h2{font-size:18px}.toolbar .actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .meta{color:var(--muted);font-size:12px}
+  .btn-sec{background:#fff;border:1px solid var(--line);padding:9px 14px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;color:var(--ink)}
+  .btn-sec:hover{border-color:var(--accent);color:var(--accent)}
+  .summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:22px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:11px;padding:14px 16px}
+  .stat .n{font-size:24px;font-weight:700}.stat .l{font-size:12px;color:var(--muted);margin-top:2px}
+  .stat.ok .n{color:var(--ok-fg)}.stat.route .n{color:var(--route-fg)}.stat.maint .n{color:var(--maint-fg)}.stat.rev .n{color:var(--rev-fg)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+  .vcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;border-left:4px solid var(--line)}
+  .vcard.s-AVAILABLE{border-left-color:var(--ok-fg)}.vcard.s-IN_ROUTE{border-left-color:var(--route-fg)}
+  .vcard.s-MAINTENANCE{border-left-color:var(--maint-fg)}.vcard.s-AWAITING_REVISION{border-left-color:var(--rev-fg)}.vcard.s-INACTIVE{border-left-color:var(--off-fg)}
+  .vcard .plate{font-size:17px;font-weight:700;letter-spacing:.5px}.vcard .model{color:var(--muted);font-size:13px;margin:2px 0 12px}
+  .badge{display:inline-block;font-size:11px;font-weight:700;padding:4px 9px;border-radius:20px;text-transform:uppercase;letter-spacing:.4px}
+  .badge.AVAILABLE{background:var(--ok-bg);color:var(--ok-fg)}.badge.IN_ROUTE{background:var(--route-bg);color:var(--route-fg)}
+  .badge.MAINTENANCE{background:var(--maint-bg);color:var(--maint-fg)}.badge.AWAITING_REVISION{background:var(--rev-bg);color:var(--rev-fg)}
+  .badge.INACTIVE{background:var(--off-bg);color:var(--off-fg)}.badge.PENDING{background:var(--pend-bg);color:var(--pend-fg)}
+  .badge.SUBMITTED{background:var(--rev-bg);color:var(--rev-fg)}.badge.APPROVED{background:var(--ok-bg);color:var(--ok-fg)}.badge.REJECTED{background:var(--maint-bg);color:var(--maint-fg)}
+  .vcard .km{margin-top:12px;font-size:13px}.vcard .rev{font-size:12px;color:var(--muted);margin-top:3px}.vcard .rev.due{color:var(--maint-fg);font-weight:600}
+  .vcard .hist{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:12px;color:var(--muted);line-height:1.8}
+  .vcard .hist b{color:var(--ink);font-weight:600}
+  .vcard .row-actions{margin-top:14px;display:flex;gap:8px;flex-wrap:wrap}
+  .mini{font-size:12px;font-weight:600;padding:6px 10px;border-radius:7px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ink)}
+  .mini:hover{border-color:var(--accent);color:var(--accent)}.mini.danger:hover{border-color:var(--maint-fg);color:var(--maint-fg)}
+
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th,td{text-align:left;padding:12px 14px;font-size:13px;border-bottom:1px solid var(--line)}
+  th{background:#f8fafc;color:var(--muted);font-weight:600}tr:last-child td{border-bottom:0}.td-actions{display:flex;gap:8px}
+  .empty,.boxmsg{text-align:center;color:var(--muted);padding:50px 20px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+  .rep-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+  .rep-chip{padding:8px 14px;border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:20px;font-size:13px;font-weight:600;cursor:pointer}
+  .rep-chip:hover{border-color:var(--accent);color:var(--accent)}
+  .rep-chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .rep-filter{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-bottom:16px}
+  .rep-filter label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+  .rep-filter input{padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+  .rep-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:8px}
+  .rep-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .rep-card .v{font-size:22px;font-weight:700;color:var(--ink)}
+  .rep-card .l{font-size:12px;color:var(--muted);margin-top:3px}
+  .rep-h{font-size:15px;margin:20px 0 8px;color:var(--ink)}
+  .rep-tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+  .rep-table{width:100%;border-collapse:collapse;font-size:13px}
+  .rep-table th{text-align:left;background:#1e293b;color:#fff;padding:10px 12px;font-weight:600;white-space:nowrap}
+  .rep-table td{padding:9px 12px;border-top:1px solid var(--line);white-space:nowrap}
+  .rep-table tbody tr:nth-child(even){background:#f8fafc}
+  .rep-mut{font-weight:400;font-size:13px;color:var(--muted)}
+  .rep-filter select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;max-width:260px}
+  .rep-printhead{display:none}
+  @media print{
+    header,nav,#menuDrawer,.hamburger,.hamburger-fixed,.rep-chips,.rep-filter,.toolbar,#loginView{display:none !important}
+    body,#appView,main,#reportsView{background:#fff !important;display:block !important}
+    section:not(#reportsView){display:none !important}
+    .rep-printhead{display:block;margin-bottom:14px;border-bottom:2px solid #333;padding-bottom:8px}
+    .rep-printhead .ph-title{font-size:18px;font-weight:700}
+    .rep-printhead .ph-sub{font-size:12px;color:#555;margin-top:2px}
+    .rep-tablewrap{overflow:visible;border:0}
+    .rep-table th{background:#333 !important;color:#fff !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .rep-card{break-inside:avoid}
+    .rep-table tr{break-inside:avoid}
+  }
+
+  .overlay{position:fixed;inset:0;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
+  .modal{background:#fff;border-radius:14px;width:100%;max-width:520px;padding:26px;box-shadow:0 20px 50px rgba(0,0,0,.3);max-height:90vh;overflow:auto}
+  .modal h3{font-size:18px;margin-bottom:6px}.modal .sub{color:var(--muted);font-size:13px;margin-bottom:8px}
+  .modal .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .modal .foot{display:flex;gap:10px;margin-top:22px}.modal .foot .btn,.modal .foot .btn-sec{flex:1}
+  .umtoggle{display:flex;gap:8px;margin:8px 0 4px}
+  .umtoggle button{flex:1;padding:9px;border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
+  .umtoggle button.sel{background:var(--accent);border-color:var(--accent);color:#fff}
+  .reason{background:var(--maint-bg);color:var(--maint-fg);border-radius:9px;padding:10px 12px;font-size:13px;margin:6px 0}
+  .chk{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
+  .chk .h{display:flex;justify-content:space-between;align-items:center}
+  .chk .det{font-size:13px;color:var(--muted);margin-top:6px;line-height:1.6}
+  .chk .acts{margin-top:10px;display:flex;gap:8px}
+  .pill{font-size:12px;padding:3px 8px;border-radius:6px;background:#f1f5f9}
+  .pill.bad{background:var(--maint-bg);color:var(--maint-fg)}.pill.good{background:var(--ok-bg);color:var(--ok-fg)}
+  .secTitle{margin-top:16px;font-weight:600;font-size:14px}
+  .cgroup{margin-top:12px;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+  .ci{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .ci-l{font-size:14px}.ci-btns{display:flex;gap:6px;flex-shrink:0}
+  .ci-btns button{font-size:12px;font-weight:600;padding:6px 10px;border:1px solid var(--line);background:#fff;border-radius:7px;cursor:pointer;color:var(--muted)}
+  .ci-btns button.sel-ok{background:var(--ok-bg);border-color:var(--ok-fg);color:var(--ok-fg)}
+  .ci-btns button.sel-nok{background:var(--maint-bg);border-color:var(--maint-fg);color:var(--maint-fg)}
+  .ci-btns button.sel-na{background:var(--off-bg);border-color:var(--off-fg);color:var(--off-fg)}
+</style>
+</head>
+<body>
+
+  <button class="hamburger hamburger-fixed" id="hamburgerLogin" aria-label="Menu">☰</button>
+  <div id="loginView" class="login-wrap">
+    <div class="login-card">
+      <h1>Controle de Frota</h1><p id="loginSub">Selecione seu acesso</p>
+      <div id="roleSelect">
+        <button class="role-btn" id="roleMotorista"><span class="ico">🚚</span> Motorista</button>
+        <button class="role-btn" id="roleRevisor"><span class="ico">🔧</span> Revisor</button>
+        <button class="role-btn" id="roleAdmin"><span class="ico">📊</span> Administrativo</button>
+      </div>
+      <div id="loginForm" class="hidden">
+        <div id="areaTag" class="area-tag"></div>
+        <label for="email">E-mail</label><input id="email" type="email" autocomplete="username" placeholder="voce@empresa.com">
+        <label for="password">Senha</label><input id="password" type="password" autocomplete="current-password" placeholder="••••••••">
+        <button id="loginBtn" class="btn btn-block">Entrar</button>
+        <button class="btn-sec" id="backToRoles" style="width:100%;margin-top:10px">← Voltar e escolher outra área</button>
+        <div id="loginMsg" class="msg"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="menuDrawer" class="drawer hidden">
+    <div class="drawer-bg" id="drawerBg"></div>
+    <div class="drawer-panel">
+      <div class="drawer-head">Navegação</div>
+      <button class="drawer-item" data-go="motorista"><span>🚚</span> Motorista</button>
+      <button class="drawer-item" data-go="revisor"><span>🔧</span> Revisor</button>
+      <button class="drawer-item" data-go="admin"><span>📊</span> Administrativo</button>
+      <button class="drawer-item" data-go="theme"><span id="themeIco">🌙</span> <span id="themeLbl">Modo escuro</span></button>
+      <button class="drawer-item danger" data-go="sair"><span>🚪</span> Sair</button>
+    </div>
+  </div>
+
+  <div id="confModal" class="overlay hidden"><div class="modal" style="max-width:400px">
+    <h3>Trocar de área</h3>
+    <p id="confMsg" style="color:var(--muted);margin:12px 0 4px;line-height:1.5"></p>
+    <div class="foot"><button class="btn-sec" id="confNo">Não</button><button class="btn" id="confYes">Sim</button></div>
+  </div></div>
+
+  <div id="appView" class="hidden">
+    <header>
+      <div class="title"><button class="hamburger" id="hamburger" aria-label="Menu">☰</button> 🚚 Controle de Frota</div>
+      <div class="right"><span class="role" id="roleTag"></span></div>
+    </header>
+    <nav>
+      <button id="tabFleet">Frota</button>
+      <button id="tabDrivers">Motoristas</button>
+      <button id="tabMaint">Manutenção</button>
+      <button id="tabReports" class="adminOnly">Relatórios</button>
+    </nav>
+    <main>
+      <section id="fleetView">
+        <div class="toolbar"><h2>Visão da frota</h2>
+          <div class="actions"><span class="meta" id="updatedAt"></span>
+            <button class="btn-sec" id="refreshBtn">Atualizar</button>
+            <button class="btn adminOnly" id="newVehicleBtn" style="padding:9px 14px">+ Cadastrar veículo</button>
+            <button class="btn-sec adminOnly" id="newDriverBtn">+ Cadastrar motorista</button>
+            <button class="btn-sec adminOnly" id="newReviewerBtn">+ Cadastrar revisor</button></div></div>
+        <div class="summary" id="summary"></div><div id="fleet"></div>
+      </section>
+      <section id="driversView" class="hidden">
+        <div class="toolbar"><h2>Motoristas</h2><button class="btn-sec" id="refreshDriversBtn">Atualizar</button></div>
+        <div id="drivers"></div>
+      </section>
+      <section id="maintView" class="hidden">
+        <div class="toolbar"><h2>Fila de manutenção e revisão</h2><button class="btn-sec" id="refreshMaintBtn">Atualizar</button></div>
+        <div id="maint"></div>
+      </section>
+      <section id="reportsView" class="hidden">
+        <div class="toolbar"><h2>Relatórios</h2><button class="btn-sec" id="repPrint">🖨️ Imprimir</button></div>
+        <div class="rep-chips" id="repChips"></div>
+        <div class="rep-filter">
+          <label id="repEntityWrap" class="hidden">Selecione <select id="repEntity"></select></label>
+          <label id="repPeriodWrap" class="hidden">Agrupar por <select id="repGran">
+            <option value="by-day">Por dia</option>
+            <option value="by-hour">Por horário</option>
+            <option value="by-week">Por semana</option>
+            <option value="by-month">Por mês</option>
+          </select></label>
+          <label>De <input type="date" id="repFrom"></label>
+          <label>Até <input type="date" id="repTo"></label>
+          <button class="btn" id="repApply" style="padding:8px 14px">Aplicar período</button>
+          <button class="btn-sec" id="repClear">Limpar</button>
+        </div>
+        <div id="reportArea"><div class="boxmsg">Selecione um relatório acima.</div></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL VEICULO -->
+  <div id="vehicleModal" class="overlay hidden"><div class="modal">
+    <h3 id="vmTitle">Cadastrar veículo</h3><div class="sub" id="vmSub"></div>
+    <label>Placa</label><input id="vmPlate" placeholder="ABC1D23">
+    <div class="grid2"><div><label>Marca</label><input id="vmBrand"></div><div><label>Modelo</label><input id="vmModel"></div></div>
+    <div class="grid2"><div><label>Ano</label><input id="vmYear" type="number"></div><div><label>Odômetro (km)</label><input id="vmOdo" type="number"></div></div>
+    <label>Intervalo de revisão (km)</label><input id="vmThreshold" type="number" placeholder="10000">
+    <div id="vmMsg" class="msg"></div>
+    <div class="foot"><button class="btn-sec" id="vmCancel">Cancelar</button><button class="btn" id="vmSave">Salvar</button></div>
+  </div></div>
+
+  <!-- MODAL USUARIO (motorista/revisor) -->
+  <div id="userModal" class="overlay hidden"><div class="modal">
+    <h3 id="umTitle">Cadastrar</h3>
+    <div class="umtoggle" id="umMode"><button data-m="new" class="sel">Novo cadastro</button><button data-m="edit">Editar existente</button></div>
+    <div id="umPickWrap" class="hidden"><label>Selecione o cadastro</label><select id="umPick"><option value="">— selecione —</option></select></div>
+    <label>Nome</label><input id="umName">
+    <label>E-mail</label><input id="umEmail" type="email">
+    <label id="umPassLabel">Senha inicial</label><input id="umPass" type="password" placeholder="mínimo 6 caracteres">
+    <label>Telefone (WhatsApp)</label><input id="umPhone" placeholder="55759...">
+    <div id="umLicenseWrap"><label>CNH</label><input id="umLicense"></div>
+    <div id="umMsg" class="msg"></div>
+    <div class="foot"><button class="btn-sec" id="umCancel">Cancelar</button><button class="btn" id="umSave">Cadastrar</button></div>
+  </div></div>
+
+  <!-- MODAL INSPECAO -->
+  <div id="inspectModal" class="overlay hidden"><div class="modal"><div id="inspectBody"></div>
+    <div class="foot"><button class="btn-sec" id="inspClose">Fechar</button><button class="btn green" id="inspRelease">Concluir inspeção e liberar</button></div>
+  </div></div>
+
+<script>
+(function(){
+  const STATUS={AVAILABLE:'Disponível',IN_ROUTE:'Em Rota',MAINTENANCE:'Em Manutenção',AWAITING_REVISION:'Aguardando Revisão',INACTIVE:'Inativo'};
+  const DSTATUS={PENDING:'Pendente',ACTIVE:'Ativo',INACTIVE:'Inativo'};
+  const CSTATUS={SUBMITTED:'A validar',APPROVED:'Aprovado',REJECTED:'Reprovado'};
+  let pollTimer=null,editingId=null,currentTab='fleet',inspectId=null;
+  const CHECKUP=[
+    {group:'Segurança',items:['Freios','Pneus e estepe','Cintos de segurança','Suspensão e direção']},
+    {group:'Iluminação e sinalização',items:['Faróis (alto e baixo)','Lanternas e setas','Buzina']},
+    {group:'Mecânica e fluidos',items:['Motor / parte mecânica','Parte elétrica','Níveis (óleo, água, fluidos)','Vazamentos']},
+    {group:'Visibilidade',items:['Para-brisa e vidros','Retrovisores','Limpadores / palhetas']},
+    {group:'Equipamentos e documentação',items:['Extintor (validade)','Kit de emergência (triângulo, macaco, chave)','Documentação (CRLV / licenciamento)']}
+  ];
+  let checkup={};
+  const $=id=>document.getElementById(id);
+  const token=()=>localStorage.getItem('fleet_token');
+  const role=()=>localStorage.getItem('fleet_role');
+  const isAdmin=()=>role()==='ADMIN', isReviewer=()=>role()==='REVIEWER';
+  const truthy=v=>v===1||v==='1'||v===true;
+
+  async function api(path,opts={}){
+    const headers=Object.assign({'Content-Type':'application/json'},opts.headers||{});
+    if(token()) headers['Authorization']='Bearer '+token();
+    const res=await fetch(path,Object.assign({},opts,{headers}));
+    let data={}; try{data=await res.json();}catch(e){}
+    return {ok:res.ok,status:res.status,data};
+  }
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
+  async function doLogin(){
+    const btn=$('loginBtn'); $('loginMsg').className='msg';
+    const email=$('email').value.trim(),password=$('password').value;
+    if(!email||!password)return loginErr('Preencha e-mail e senha.');
+    btn.disabled=true; btn.textContent='Entrando...';
+    try{
+      const r=await api('/auth/login',{method:'POST',body:JSON.stringify({email,password})});
+      if(!r.ok)return loginErr(r.data.error||'Falha no login.');
+      localStorage.setItem('fleet_token',r.data.accessToken); localStorage.setItem('fleet_role',r.data.role); enterApp();
+    }catch(e){loginErr('Não foi possível conectar.');}
+    finally{btn.disabled=false; btn.textContent='Entrar';}
+  }
+  function loginErr(t){const m=$('loginMsg');m.textContent=t;m.className='msg err';}
+
+  function chooseRole(intent){
+    if(intent==='DRIVER'){ window.location.href='/motorista.html'; return; }
+    $('roleSelect').classList.add('hidden'); $('loginForm').classList.remove('hidden');
+    if(intent==='ADMIN'){ $('loginSub').textContent='Acesso restrito ao administrador'; $('areaTag').innerHTML='<span class="ico">📊</span> Área Administrativa'; }
+    else { $('loginSub').textContent='Acesso restrito ao revisor'; $('areaTag').innerHTML='<span class="ico">🔧</span> Área do Revisor'; }
+    $('email').focus();
+  }
+  function backToRoles(){
+    $('loginForm').classList.add('hidden'); $('roleSelect').classList.remove('hidden');
+    $('loginSub').textContent='Selecione seu acesso'; $('loginMsg').className='msg';
+    $('email').value=''; $('password').value='';
+  }
+
+  function enterApp(){
+    if(role()==='DRIVER'){
+      askConfirm('Você está logado como Motorista. Esta é a área da Equipe (Administrativo/Revisor). Deseja sair da conta de Motorista?',
+        ()=>logout(),
+        ()=>{ window.location.href='/motorista.html'; });
+      return;
+    }
+    $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden');
+    $('hamburgerLogin').style.display='none';
+    $('roleTag').textContent=role()||'';
+    $('tabDrivers').style.display=isAdmin()?'':'none';
+    $('tabReports').style.display=isAdmin()?'':'none';
+    $('tabMaint').style.display=isReviewer()?'':'none';
+    document.querySelectorAll('.adminOnly').forEach(el=>el.style.display=isAdmin()?'':'none');
+    showTab(isReviewer()?'maint':'fleet');
+  }
+  function logout(){ if(pollTimer)clearInterval(pollTimer); localStorage.clear(); $('appView').classList.add('hidden'); $('loginView').classList.remove('hidden'); $('hamburgerLogin').style.display=''; $('password').value=''; backToRoles(); }
+  function openDrawer(){ $('menuDrawer').classList.remove('hidden'); }
+  let _cYes=null,_cNo=null;
+  function askConfirm(msg,onYes,onNo){ _cYes=onYes||null; _cNo=onNo||null; $('confMsg').textContent=msg; $('confModal').classList.remove('hidden'); }
+  function closeDrawer(){ $('menuDrawer').classList.add('hidden'); }
+  function applyTheme(t){
+    const dark=t==='dark';
+    document.documentElement.classList.toggle('dark',dark);
+    if($('themeIco')) $('themeIco').textContent=dark?'☀️':'🌙';
+    if($('themeLbl')) $('themeLbl').textContent=dark?'Modo claro':'Modo escuro';
+  }
+  function toggleTheme(){
+    const dark=!document.documentElement.classList.contains('dark');
+    try{localStorage.setItem('fleet_theme',dark?'dark':'light');}catch(e){}
+    applyTheme(dark?'dark':'light');
+  }
+  function curLabel(){ return isAdmin()?'Administrador':(isReviewer()?'Revisor':'Motorista'); }
+  function doLogoutThenGo(area){
+    if(area==='motorista'){ localStorage.clear(); window.location.href='/motorista.html'; return; }
+    logout();
+    if(area==='admin') chooseRole('ADMIN'); else if(area==='revisor') chooseRole('REVIEWER');
+  }
+  function goArea(area){
+    if(area==='theme'){ toggleTheme(); return; }
+    closeDrawer();
+    const loggedIn = !$('appView').classList.contains('hidden');
+    if(area==='sair'){
+      if(loggedIn) return logout();
+      localStorage.clear(); backToRoles(); return;
+    }
+    if(!loggedIn){ // tela de login: navega direto, sem prompt
+      if(area==='motorista') return window.location.href='/motorista.html';
+      if(area==='admin') return chooseRole('ADMIN');
+      if(area==='revisor') return chooseRole('REVIEWER');
+      return;
+    }
+    // logado: mesma função apenas mostra a aba; função diferente pede para sair
+    const cur = isAdmin()?'admin':(isReviewer()?'revisor':'');
+    if(area===cur){ if(area==='admin') showTab('fleet'); else if(area==='revisor') showTab('maint'); return; }
+    const alvo = area==='motorista'?'Motorista':(area==='admin'?'Administrativo':'Revisor');
+    askConfirm('Você está logado como '+curLabel()+'. Para acessar a área de '+alvo+' é necessário sair da conta atual. Deseja sair agora?',
+      ()=>doLogoutThenGo(area));
+  }
+
+  function showTab(t){
+    currentTab=t;
+    $('tabFleet').classList.toggle('active',t==='fleet');
+    $('tabDrivers').classList.toggle('active',t==='drivers');
+    $('tabMaint').classList.toggle('active',t==='maint');
+    $('tabReports').classList.toggle('active',t==='reports');
+    $('fleetView').classList.toggle('hidden',t!=='fleet');
+    $('driversView').classList.toggle('hidden',t!=='drivers');
+    $('maintView').classList.toggle('hidden',t!=='maint');
+    $('reportsView').classList.toggle('hidden',t!=='reports');
+    if(t==='fleet')loadFleet(); if(t==='drivers')loadDrivers(); if(t==='maint')loadQueue(); if(t==='reports')initReports();
+  }
+
+  // RELATÓRIOS
+  const REPORTS=[
+    {k:'summary',label:'Resumo geral'},
+    {k:'by-driver',label:'Todos Motoristas'},
+    {k:'by-vehicle',label:'Todos Veículos'},
+    {k:'period',label:'Por Período',period:true},
+    {k:'revisions',label:'Revisões'},
+    {k:'driver-vehicle',label:'Motorista × Veículo'},
+    {k:'driver-detail',label:'Motoristas',entity:'DRIVER'},
+    {k:'vehicle-detail',label:'Veículos',entity:'VEHICLE'},
+    {k:'reviewer-detail',label:'Revisores',entity:'REVIEWER'},
+  ];
+  let activeReport='summary', reportsInited=false;
+  const entityCache={};
+  function initReports(){
+    if(reportsInited){ runReport(); return; }
+    reportsInited=true;
+    $('repChips').innerHTML=REPORTS.map(r=>'<button class="rep-chip" data-k="'+r.k+'">'+r.label+'</button>').join('');
+    document.querySelectorAll('.rep-chip').forEach(b=>b.addEventListener('click',()=>selectReport(b.getAttribute('data-k'))));
+    $('repApply').addEventListener('click',runReport);
+    $('repClear').addEventListener('click',()=>{ $('repFrom').value=''; $('repTo').value=''; runReport(); });
+    $('repEntity').addEventListener('change',runReport);
+    $('repGran').addEventListener('change',runReport);
+    $('repPrint').addEventListener('click',()=>window.print());
+    selectReport('summary');
+  }
+  async function selectReport(k){
+    activeReport=k;
+    const def=REPORTS.find(r=>r.k===k)||{};
+    if(def.entity){ await fillEntity(def.entity); $('repEntityWrap').classList.remove('hidden'); }
+    else { $('repEntityWrap').classList.add('hidden'); }
+    $('repPeriodWrap').classList.toggle('hidden', !def.period);
+    runReport();
+  }
+  async function fillEntity(type){
+    let list=entityCache[type];
+    if(!list){
+      if(type==='DRIVER'){ const r=await api('/users?role=DRIVER'); list=(r.data&&r.data.users||[]).map(u=>({id:u.id,label:u.name+' ('+u.email+')'})); }
+      else if(type==='REVIEWER'){ const r=await api('/users?role=REVIEWER'); list=(r.data&&r.data.users||[]).map(u=>({id:u.id,label:u.name+' ('+u.email+')'})); }
+      else { const r=await api('/vehicles'); list=(r.data&&r.data.vehicles||[]).map(v=>({id:v.id,label:v.plate+' — '+(v.brand||'')+' '+(v.model||'')})); }
+      entityCache[type]=list;
+    }
+    $('repEntity').innerHTML=list.length?list.map(o=>'<option value="'+o.id+'">'+esc(o.label)+'</option>').join(''):'<option value="">(nenhum cadastrado)</option>';
+  }
+  function fmtMin(m){ m=+m||0; const h=Math.floor(m/60), mm=Math.round(m%60); return h?(h+'h '+mm+'min'):(mm+'min'); }
+  function fmtKm(k){ return (+k||0).toLocaleString('pt-BR')+' km'; }
+  function fmtDT(s){ if(!s)return '—'; const d=new Date(String(s).replace(' ','T')); return isNaN(d)?'—':d.toLocaleDateString('pt-BR'); }
+  function fmtDTH(s){ if(!s)return '—'; const d=new Date(String(s).replace(' ','T')); return isNaN(d)?'—':d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); }
+  const VST={AVAILABLE:'Disponível',IN_ROUTE:'Em rota',MAINTENANCE:'Manutenção',AWAITING_REVISION:'Aguard. revisão',INACTIVE:'Inativo'};
+  const TST={ACTIVE:'Em andamento',COMPLETED:'Concluída',ABORTED:'Abortada'};
+  function cards(list){ return '<div class="rep-cards">'+list.map(c=>'<div class="rep-card"><div class="v">'+esc(String(c[1]))+'</div><div class="l">'+esc(c[0])+'</div></div>').join('')+'</div>'; }
+  function repTable(headers,rows){
+    if(!rows.length) return '<div class="boxmsg">Sem dados para o período.</div>';
+    return '<div class="rep-tablewrap"><table class="rep-table"><thead><tr>'+
+      headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+
+      rows.map(r=>'<tr>'+r.map(c=>'<td>'+(c==null?'':esc(String(c)))+'</td>').join('')+'</tr>').join('')+
+      '</tbody></table></div>';
+  }
+  function printHead(){
+    const def=REPORTS.find(r=>r.k===activeReport)||{label:activeReport};
+    let title=def.label||activeReport;
+    if(def.period){ const s=$('repGran'); const g=s.options[s.selectedIndex]; if(g) title+=' — '+g.text; }
+    let per='todo o período'; const f=$('repFrom').value, t=$('repTo').value;
+    if(f&&t)per='de '+fmtDT(f)+' a '+fmtDT(t); else if(f)per='a partir de '+fmtDT(f); else if(t)per='até '+fmtDT(t);
+    return '<div class="rep-printhead"><div class="ph-title">Controle de Frota — '+esc(title)+'</div>'+
+      '<div class="ph-sub">Período: '+esc(per)+' · Gerado em '+new Date().toLocaleString('pt-BR')+'</div></div>';
+  }
+  async function runReport(){
+    const area=$('reportArea'); area.innerHTML='<div class="boxmsg">Carregando…</div>';
+    document.querySelectorAll('.rep-chip').forEach(b=>b.classList.toggle('on',b.getAttribute('data-k')===activeReport));
+    const def=REPORTS.find(r=>r.k===activeReport)||{};
+    const endpoint = def.period ? $('repGran').value : activeReport;
+    const qs=[]; if($('repFrom').value)qs.push('from='+$('repFrom').value); if($('repTo').value)qs.push('to='+$('repTo').value);
+    if(def.entity){ const id=$('repEntity').value; if(!id){ area.innerHTML='<div class="boxmsg">Nenhum cadastro disponível para este relatório.</div>'; return; } qs.push('id='+encodeURIComponent(id)); }
+    const r=await api('/reports/'+endpoint+(qs.length?'?'+qs.join('&'):''));
+    if(r.status===401)return logout();
+    if(!r.ok){ area.innerHTML='<div class="boxmsg">Erro ao gerar o relatório.</div>'; return; }
+    area.innerHTML=printHead()+renderReport(r.data);
+  }
+  function renderReport(d){
+    if(d.type==='summary'){
+      const t=d.trips||{}, vs=d.vehiclesByStatus||{}, ins=d.inspections||{};
+      let html=cards([
+        ['Viagens (total)',(+t.total_trips||0)],['Concluídas',(+t.completed||0)],['Em andamento',(+t.active||0)],
+        ['Abortadas',(+t.aborted||0)],['Km rodados',fmtKm(t.total_km)],['Tempo em rota',fmtMin(t.total_min)],
+        ['Motoristas ativos',(+d.activeDrivers||0)],['Revisores ativos',(+d.activeReviewers||0)],
+        ['Inspeções',(+ins.total||0)+' ('+(+ins.approved||0)+' aprov.)'],['Manutenções abertas',(+d.openMaintenance||0)],
+      ]);
+      const stat=Object.keys(vs);
+      if(stat.length){ html+='<h3 class="rep-h">Frota por status</h3>'+repTable(['Status','Veículos'],stat.map(s=>[VST[s]||s,vs[s]])); }
+      return html;
+    }
+    if(d.type==='by-driver') return repTable(['Motorista','Viagens','Km','Tempo','Última viagem'],(d.rows||[]).map(r=>[r.name,r.trips,fmtKm(r.km),fmtMin(r.minutes),fmtDT(r.last_trip)]));
+    if(d.type==='by-vehicle') return repTable(['Placa','Modelo','Status','Viagens','Km','Tempo','Manut.','Hodômetro'],(d.rows||[]).map(r=>[r.plate,((r.brand||'')+' '+(r.model||'')).trim(),VST[r.status]||r.status,r.trips,fmtKm(r.km),fmtMin(r.minutes),r.maint_total,fmtKm(r.current_odometer)]));
+    if(d.type==='by-hour') return repTable(['Horário','Viagens iniciadas'],(d.rows||[]).map(r=>[r.hour,r.trips]));
+    if(d.type==='by-day') return repTable(['Dia','Viagens','Km'],(d.rows||[]).map(r=>[fmtDT(r.d),r.trips,fmtKm(r.km)]));
+    if(d.type==='by-week') return repTable(['Semana','Início','Fim','Viagens','Km'],(d.rows||[]).map(r=>[r.wk,fmtDT(r.ini),fmtDT(r.fim),r.trips,fmtKm(r.km)]));
+    if(d.type==='by-month') return repTable(['Mês','Viagens','Km'],(d.rows||[]).map(r=>[r.ym,r.trips,fmtKm(r.km)]));
+    if(d.type==='revisions'){
+      const m=d.maintenance||{};
+      let html=cards([['Ordens de manutenção',(+m.total||0)],['Abertas',(+m.open||0)],['Fechadas',(+m.closed||0)]]);
+      html+='<h3 class="rep-h">Inspeções por revisor</h3>'+repTable(['Revisor','Total','Aprovadas','Reprovadas','Última'],(d.byReviewer||[]).map(r=>[r.reviewer,r.total,r.approved,r.reproved,fmtDT(r.last_at)]));
+      return html;
+    }
+    if(d.type==='driver-vehicle') return repTable(['Motorista','Placa','Modelo','Viagens','Km'],(d.rows||[]).map(r=>[r.driver,r.plate,r.model,r.trips,fmtKm(r.km)]));
+    if(d.type==='driver-detail'){
+      const u=d.driver||{}, tt=d.totals||{};
+      let html='<h3 class="rep-h">'+esc(u.name||'')+' <span class="rep-mut">· '+esc(u.email||'')+(u.license_number?(' · CNH '+esc(u.license_number)):'')+'</span></h3>';
+      html+=cards([['Viagens',(+tt.trips||0)],['Concluídas',(+tt.completed||0)],['Km rodados',fmtKm(tt.km)],['Tempo em rota',fmtMin(tt.minutes)]]);
+      html+='<h3 class="rep-h">Viagens</h3>'+repTable(['Início','Veículo','Status','Km','Tempo'],(d.trips||[]).map(t=>[fmtDTH(t.started_at),t.plate+' '+(t.model||''),TST[t.status]||t.status,t.km==null?'—':fmtKm(t.km),t.minutes==null?'—':fmtMin(t.minutes)]));
+      return html;
+    }
+    if(d.type==='vehicle-detail'){
+      const v=d.vehicle||{}, tt=d.totals||{};
+      let html='<h3 class="rep-h">'+esc(v.plate||'')+' <span class="rep-mut">· '+esc(((v.brand||'')+' '+(v.model||'')).trim())+' '+esc(String(v.year||''))+' · '+(VST[v.status]||v.status||'')+'</span></h3>';
+      html+=cards([['Viagens',(+tt.trips||0)],['Km rodados',fmtKm(tt.km)],['Tempo em rota',fmtMin(tt.minutes)],['Hodômetro',fmtKm(v.current_odometer)],['Última revisão (km)',fmtKm(v.last_revision_odometer)]]);
+      html+='<h3 class="rep-h">Viagens</h3>'+repTable(['Início','Motorista','Status','Km','Tempo'],(d.trips||[]).map(t=>[fmtDTH(t.started_at),t.driver,TST[t.status]||t.status,t.km==null?'—':fmtKm(t.km),t.minutes==null?'—':fmtMin(t.minutes)]));
+      html+='<h3 class="rep-h">Inspeções</h3>'+repTable(['Data','Revisor','Resultado'],(d.inspections||[]).map(i=>[fmtDTH(i.created_at),i.reviewer,(+i.approved===1?'Aprovado':'Reprovado')]));
+      html+='<h3 class="rep-h">Manutenções</h3>'+repTable(['Aberta em','Motivo','Situação','Fechada em'],(d.maintenance||[]).map(m=>[fmtDTH(m.created_at),m.reason,(+m.is_open===1?'Aberta':'Fechada'),fmtDTH(m.closed_at)]));
+      return html;
+    }
+    if(d.type==='reviewer-detail'){
+      const u=d.reviewer||{}, tt=d.totals||{};
+      let html='<h3 class="rep-h">'+esc(u.name||'')+' <span class="rep-mut">· '+esc(u.email||'')+'</span></h3>';
+      html+=cards([['Inspeções',(+tt.total||0)],['Aprovadas',(+tt.approved||0)],['Reprovadas',(+tt.reproved||0)]]);
+      html+='<h3 class="rep-h">Inspeções realizadas</h3>'+repTable(['Data','Veículo','Resultado','Observações'],(d.inspections||[]).map(i=>[fmtDTH(i.created_at),i.plate+' '+(i.model||''),(+i.approved===1?'Aprovado':'Reprovado'),(i.notes||'—')]));
+      return html;
+    }
+    return '<div class="boxmsg">Relatório não reconhecido.</div>';
+  }
+
+  // FROTA
+  async function loadFleet(){
+    const r=await api('/vehicles');
+    if(r.status===401)return logout();
+    if(r.status===403){$('summary').innerHTML='';$('fleet').innerHTML='<div class="boxmsg">Sem permissão para ver a frota.</div>';return;}
+    if(!r.ok){$('fleet').innerHTML='<div class="boxmsg">Erro ao carregar a frota.</div>';return;}
+    renderFleet(r.data.vehicles||[]);
+    $('updatedAt').textContent='Atualizado às '+new Date().toLocaleTimeString('pt-BR');
+  }
+  function renderFleet(vs){
+    const c={AVAILABLE:0,IN_ROUTE:0,MAINTENANCE:0,AWAITING_REVISION:0,INACTIVE:0};
+    vs.forEach(v=>{if(c[v.status]!==undefined)c[v.status]++;});
+    $('summary').innerHTML=stat('ok',c.AVAILABLE,'Disponíveis')+stat('route',c.IN_ROUTE,'Em rota')+stat('maint',c.MAINTENANCE,'Em manutenção')+stat('rev',c.AWAITING_REVISION,'Aguardando revisão')+stat('',vs.length,'Total');
+    $('fleet').innerHTML=vs.length?'<div class="grid">'+vs.map(card).join('')+'</div>':'<div class="empty">Nenhum veículo cadastrado.</div>';
+  }
+  function stat(cls,n,l){return '<div class="stat '+cls+'"><div class="n">'+n+'</div><div class="l">'+l+'</div></div>';}
+  function card(v){
+    const nextRev=(+v.last_revision_odometer||0)+(+v.revision_threshold_km||0),rem=nextRev-(+v.current_odometer||0);
+    const revLine=rem<=0?'<div class="rev due">Revisão vencida</div>':'<div class="rev">Próx. revisão em '+rem.toLocaleString('pt-BR')+' km</div>';
+    const histLine='<div class="hist">Últ. motorista: <b>'+(v.last_driver?esc(v.last_driver):'—')+'</b><br>Últ. revisor: <b>'+(v.last_reviewer?esc(v.last_reviewer):'—')+'</b></div>';
+    let actions='';
+    const canReview=(isAdmin()||isReviewer())&&v.status==='AVAILABLE';
+    const reviewBtn=canReview?'<button class="mini" onclick="FLEET.review(\''+v.id+'\')">Revisão</button>':'';
+    if(isAdmin()){
+      const toggle=v.status==='INACTIVE'?'<button class="mini" onclick="FLEET.activate(\''+v.id+'\')">Reativar</button>':'<button class="mini danger" onclick="FLEET.inactivate(\''+v.id+'\')">Inativar</button>';
+      actions='<div class="row-actions"><button class="mini" onclick="FLEET.edit(\''+v.id+'\')">Editar</button>'+toggle+reviewBtn+'</div>';
+    }else if(reviewBtn){
+      actions='<div class="row-actions">'+reviewBtn+'</div>';
+    }
+    return '<div class="vcard s-'+v.status+'" data-v=\''+esc(JSON.stringify(v))+'\'><div class="plate">'+esc(v.plate)+'</div>'+
+      '<div class="model">'+esc(v.brand)+' '+esc(v.model)+' · '+esc(v.year)+'</div><span class="badge '+v.status+'">'+(STATUS[v.status]||v.status)+'</span>'+
+      '<div class="km">'+(+v.current_odometer||0).toLocaleString('pt-BR')+' km</div>'+revLine+histLine+actions+'</div>';
+  }
+  function openModal(v){
+    editingId=v?v.id:null; $('vmTitle').textContent=v?'Editar veículo':'Cadastrar veículo';
+    $('vmSub').textContent=v?'A placa não pode ser alterada.':''; $('vmMsg').className='msg';
+    $('vmPlate').value=v?v.plate:''; $('vmPlate').disabled=!!v;
+    $('vmBrand').value=v?v.brand:''; $('vmModel').value=v?v.model:''; $('vmYear').value=v?v.year:'';
+    $('vmOdo').value=v?v.current_odometer:''; $('vmThreshold').value=v?v.revision_threshold_km:'10000';
+    $('vehicleModal').classList.remove('hidden');
+  }
+  function closeModal(){$('vehicleModal').classList.add('hidden');}
+  async function saveVehicle(){
+    const m=$('vmMsg'); m.className='msg';
+    const p={brand:$('vmBrand').value.trim(),model:$('vmModel').value.trim(),year:+$('vmYear').value,currentOdometer:+($('vmOdo').value||0),revisionThresholdKm:+($('vmThreshold').value||10000)};
+    let r; if(editingId){r=await api('/vehicles/'+editingId,{method:'PATCH',body:JSON.stringify(p)});}
+    else{p.plate=$('vmPlate').value.trim().toUpperCase(); r=await api('/vehicles',{method:'POST',body:JSON.stringify(p)});}
+    if(r.status===401)return logout();
+    if(!r.ok){m.textContent=r.data.error||'Erro.';m.className='msg err';return;}
+    closeModal(); loadFleet();
+  }
+  async function inactivate(id){if(!confirm('Inativar este veículo?'))return;const r=await api('/vehicles/'+id+'/inactivate',{method:'PATCH'});if(r.status===401)return logout();if(!r.ok)alert(r.data.error||'Erro');loadFleet();}
+  async function activate(id){const r=await api('/vehicles/'+id+'/activate',{method:'PATCH'});if(r.status===401)return logout();if(!r.ok)alert(r.data.error||'Erro');loadFleet();}
+  async function review(id){if(!confirm('Enviar este veículo para revisão? Ele sairá de circulação até o revisor concluir a inspeção.'))return;const r=await api('/vehicles/'+id+'/send-to-review',{method:'PATCH'});if(r.status===401)return logout();if(!r.ok)return alert(r.data.error||'Erro');loadFleet();}
+
+  // CADASTRO/EDIÇÃO DE USUARIO (motorista/revisor)
+  let userRole='DRIVER', userMode='new', editUserId=null, userCache={};
+  function openUserModal(roleVal){
+    userRole=roleVal;
+    $('umTitle').textContent=roleVal==='DRIVER'?'Motoristas':'Revisores';
+    $('umLicenseWrap').style.display=roleVal==='DRIVER'?'':'none';
+    $('umMsg').className='msg';
+    $('umPick').innerHTML='<option value="">— selecione —</option>';
+    setUserMode('new');
+    $('userModal').classList.remove('hidden');
+  }
+  function closeUserModal(){$('userModal').classList.add('hidden');}
+  function clearUserForm(){$('umName').value='';$('umEmail').value='';$('umPass').value='';$('umPhone').value='';$('umLicense').value='';}
+  function setUserMode(m){
+    userMode=m; editUserId=null;
+    document.querySelectorAll('#umMode button').forEach(b=>b.classList.toggle('sel',b.getAttribute('data-m')===m));
+    $('umPickWrap').classList.toggle('hidden',m!=='edit');
+    $('umEmail').disabled=(m==='edit');
+    $('umPassLabel').textContent=(m==='edit')?'Nova senha (em branco = manter)':'Senha inicial';
+    $('umSave').textContent=(m==='edit')?'Salvar alterações':'Cadastrar';
+    $('umMsg').className='msg';
+    clearUserForm();
+    if(m==='edit') loadUserOptions();
+  }
+  async function loadUserOptions(){
+    const r=await api('/users?role='+userRole); if(r.status===401)return logout();
+    const us=(r.data.users)||[]; userCache={};
+    us.forEach(u=>userCache[u.id]=u);
+    $('umPick').innerHTML='<option value="">— selecione —</option>'+us.map(u=>'<option value="'+u.id+'">'+esc(u.name)+' ('+esc(u.email)+')</option>').join('');
+  }
+  function onPickUser(){
+    editUserId=$('umPick').value||null;
+    if(!editUserId){clearUserForm();return;}
+    const u=userCache[editUserId]; if(!u)return;
+    $('umName').value=u.name||''; $('umEmail').value=u.email||''; $('umPhone').value=u.phone||''; $('umLicense').value=u.license_number||''; $('umPass').value='';
+  }
+  async function saveUser(){
+    const m=$('umMsg'); m.className='msg';
+    if(userMode==='edit'){
+      if(!editUserId){m.textContent='Selecione um cadastro para editar.';m.className='msg err';return;}
+      const payload={name:$('umName').value.trim(),phone:$('umPhone').value.trim()||null};
+      if(userRole==='DRIVER') payload.license_number=$('umLicense').value.trim()||null;
+      if($('umPass').value) payload.password=$('umPass').value;
+      const r=await api('/users/'+editUserId,{method:'PATCH',body:JSON.stringify(payload)});
+      if(r.status===401)return logout();
+      if(!r.ok){m.textContent=r.data.error||'Erro ao salvar.';m.className='msg err';return;}
+      closeUserModal(); alert('Cadastro atualizado.');
+      if(userRole==='DRIVER'&&currentTab==='drivers') loadDrivers();
+      return;
+    }
+    const name=$('umName').value.trim(),email=$('umEmail').value.trim(),pass=$('umPass').value;
+    if(!name||!email||!pass){m.textContent='Preencha nome, e-mail e senha.';m.className='msg err';return;}
+    const payload={name,email,password:pass,role:userRole,phone:$('umPhone').value.trim()||null};
+    if(userRole==='DRIVER') payload.license_number=$('umLicense').value.trim()||null;
+    const r=await api('/users',{method:'POST',body:JSON.stringify(payload)});
+    if(r.status===401)return logout();
+    if(!r.ok){m.textContent=r.data.error||'Erro ao cadastrar.';m.className='msg err';return;}
+    closeUserModal(); alert((userRole==='DRIVER'?'Motorista':'Revisor')+' cadastrado e ativo.');
+    if(userRole==='DRIVER'&&currentTab==='drivers') loadDrivers();
+  }
+  function edit(id){const el=document.querySelector('.vcard[data-v*=\''+id+'\']');if(el)openModal(JSON.parse(el.getAttribute('data-v')));}
+
+  // MOTORISTAS
+  async function loadDrivers(){
+    const r=await api('/drivers'); if(r.status===401)return logout();
+    if(!r.ok){$('drivers').innerHTML='<div class="boxmsg">Erro ao carregar motoristas.</div>';return;}
+    const ds=r.data.drivers||[];
+    if(!ds.length){$('drivers').innerHTML='<div class="empty">Nenhum motorista cadastrado.</div>';return;}
+    const rows=ds.map(d=>{
+      let a=''; if(d.status==='PENDING')a='<button class="mini" onclick="DRV.approve(\''+d.id+'\')">Aprovar</button> <button class="mini danger" onclick="DRV.reject(\''+d.id+'\')">Rejeitar</button>';
+      else if(d.status==='ACTIVE')a='<button class="mini danger" onclick="DRV.reject(\''+d.id+'\')">Desativar</button>';
+      return '<tr><td>'+esc(d.name)+'</td><td>'+esc(d.email)+'</td><td>'+esc(d.phone||'-')+'</td><td>'+esc(d.license_number||'-')+'</td><td><span class="badge '+d.status+'">'+(DSTATUS[d.status]||d.status)+'</span></td><td class="td-actions">'+a+'</td></tr>';
+    }).join('');
+    $('drivers').innerHTML='<table><thead><tr><th>Nome</th><th>E-mail</th><th>Telefone</th><th>CNH</th><th>Status</th><th>Ações</th></tr></thead><tbody>'+rows+'</tbody></table>';
+  }
+  async function approve(id){const r=await api('/drivers/'+id+'/approve',{method:'PATCH'});if(r.status===401)return logout();if(!r.ok)alert(r.data.error||'Erro');loadDrivers();}
+  async function reject(id){if(!confirm('Confirmar?'))return;const r=await api('/drivers/'+id+'/reject',{method:'PATCH'});if(r.status===401)return logout();if(!r.ok)alert(r.data.error||'Erro');loadDrivers();}
+
+  // MANUTENCAO
+  async function loadQueue(){
+    const r=await api('/maintenance/queue'); if(r.status===401)return logout();
+    if(!r.ok){$('maint').innerHTML='<div class="boxmsg">Erro ao carregar a fila.</div>';return;}
+    const vs=r.data.vehicles||[];
+    if(!vs.length){$('maint').innerHTML='<div class="empty">Nenhum veículo aguardando. Tudo em ordem. ✅</div>';return;}
+    $('maint').innerHTML='<div class="grid">'+vs.map(v=>
+      '<div class="vcard s-'+v.status+'"><div class="plate">'+esc(v.plate)+'</div>'+
+      '<div class="model">'+esc(v.brand)+' '+esc(v.model)+'</div>'+
+      '<span class="badge '+v.status+'">'+(STATUS[v.status]||v.status)+'</span>'+
+      '<div class="km">'+(+v.current_odometer||0).toLocaleString('pt-BR')+' km</div>'+
+      '<div class="row-actions"><button class="mini" onclick="MAINT.inspect(\''+v.id+'\')">Inspecionar</button></div></div>').join('')+'</div>';
+  }
+  async function inspect(id){
+    inspectId=id; checkup={};
+    const r=await api('/vehicles/'+id+'/inspection'); if(r.status===401)return logout();
+    if(!r.ok)return alert(r.data.error||'Erro');
+    const v=r.data.vehicle, chks=r.data.checklists||[], mos=r.data.maintenance||[];
+    let html='<h3>Inspeção — '+esc(v.plate)+'</h3><div class="sub">'+esc(v.brand)+' '+esc(v.model)+' · '+esc(v.year)+' · <span class="badge '+v.status+'">'+(STATUS[v.status]||v.status)+'</span></div>';
+    if(mos.length) html+=mos.map(m=>'<div class="reason">⚠️ '+esc(m.reason)+'</div>').join('');
+    html+='<div class="secTitle">Checklists do motorista</div>';
+    if(!chks.length) html+='<div class="sub">Nenhum checklist registrado.</div>';
+    else html+=chks.map(c=>{
+      const tipo=c.type==='RETURN'?'Retorno':'Saída';
+      const pneu=truthy(c.tires_ok)?'<span class="pill good">Pneus OK</span>':'<span class="pill bad">Pneus com problema</span>';
+      const avaria=truthy(c.has_body_damage)?'<span class="pill bad">Com avaria</span>':'<span class="pill good">Sem avaria</span>';
+      let acts=''; if(c.status==='SUBMITTED') acts='<div class="acts"><button class="mini" onclick="MAINT.validate(\''+c.id+'\',true)">Aprovar checklist</button><button class="mini danger" onclick="MAINT.validate(\''+c.id+'\',false)">Reprovar</button></div>';
+      return '<div class="chk"><div class="h"><b>'+tipo+'</b><span class="badge '+c.status+'">'+(CSTATUS[c.status]||c.status)+'</span></div><div class="det">Combustível: '+(+c.fuel_level)+'% &nbsp; '+pneu+' '+avaria+(c.notes?'<br>Obs.: '+esc(c.notes):'')+'</div>'+acts+'</div>';
+    }).join('');
+    html+='<div class="secTitle">Check-up técnico do revisor</div><div class="sub">Marque cada item. Qualquer "Não conf." impede a liberação.</div>';
+    CHECKUP.forEach(g=>{
+      html+='<div class="cgroup">'+esc(g.group)+'</div>';
+      g.items.forEach(it=>{
+        checkup[it]='OK';
+        html+='<div class="ci"><span class="ci-l">'+esc(it)+'</span><div class="ci-btns" data-item="'+esc(it)+'">'+
+          '<button data-s="OK" class="sel-ok">OK</button>'+
+          '<button data-s="NOK">Não conf.</button>'+
+          '<button data-s="NA">N/A</button></div></div>';
+      });
+    });
+    html+='<label style="margin-top:14px">Observações da inspeção</label><textarea id="inspNotes" style="width:100%;min-height:60px;padding:10px;border:1px solid var(--line);border-radius:9px;font-size:14px"></textarea>';
+    $('inspectBody').innerHTML=html;
+    $('inspectBody').querySelectorAll('.ci-btns').forEach(box=>{
+      const item=box.getAttribute('data-item');
+      box.querySelectorAll('button').forEach(b=>{
+        b.addEventListener('click',()=>{
+          box.querySelectorAll('button').forEach(x=>x.className='');
+          const s=b.getAttribute('data-s');
+          b.className=s==='OK'?'sel-ok':(s==='NOK'?'sel-nok':'sel-na');
+          checkup[item]=s;
+        });
+      });
+    });
+    $('inspectModal').classList.remove('hidden');
+  }
+  async function validateChecklist(cid,approve){
+    const r=await api('/checklists/'+cid+'/validate',{method:'PATCH',body:JSON.stringify({approve})});
+    if(r.status===401)return logout(); if(!r.ok)return alert(r.data.error||'Erro');
+    inspect(inspectId); // recarrega a inspeção
+  }
+  async function releaseVehicle(){
+    if(!inspectId)return;
+    const notes=(document.getElementById('inspNotes')||{}).value||'';
+    const nok=Object.keys(checkup).filter(k=>checkup[k]==='NOK');
+    if(nok.length){
+      if(!confirm('Há '+nok.length+' item(ns) não conforme(s):\n- '+nok.join('\n- ')+'\n\nO veículo NÃO será liberado e permanece em manutenção. Registrar a inspeção assim mesmo?'))return;
+    }else if(!confirm('Todos os itens conformes. Liberar o veículo para uso?'))return;
+    const r=await api('/vehicles/'+inspectId+'/release',{method:'PATCH',body:JSON.stringify({items:checkup,notes})});
+    if(r.status===401)return logout(); if(!r.ok)return alert(r.data.error||'Erro');
+    $('inspectModal').classList.add('hidden');
+    if(!r.data.released) alert('Inspeção registrada. Veículo mantido em manutenção pelos itens não conformes.');
+    loadQueue();
+  }
+
+  window.FLEET={edit,inactivate,activate,review};
+  window.DRV={approve,reject};
+  window.MAINT={inspect,validate:validateChecklist};
+
+  $('loginBtn').addEventListener('click',doLogin);
+  $('roleMotorista').addEventListener('click',()=>chooseRole('DRIVER'));
+  $('roleRevisor').addEventListener('click',()=>chooseRole('REVIEWER'));
+  $('roleAdmin').addEventListener('click',()=>chooseRole('ADMIN'));
+  $('backToRoles').addEventListener('click',backToRoles);
+  $('password').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
+  $('hamburger').addEventListener('click',openDrawer);
+  $('hamburgerLogin').addEventListener('click',openDrawer);
+  applyTheme(localStorage.getItem('fleet_theme')||'light');
+  $('confYes').addEventListener('click',()=>{ $('confModal').classList.add('hidden'); const f=_cYes; _cYes=_cNo=null; if(f)f(); });
+  $('confNo').addEventListener('click',()=>{ $('confModal').classList.add('hidden'); const f=_cNo; _cYes=_cNo=null; if(f)f(); });
+  $('drawerBg').addEventListener('click',closeDrawer);
+  document.querySelectorAll('.drawer-item').forEach(b=>b.addEventListener('click',()=>goArea(b.getAttribute('data-go'))));
+  $('refreshBtn').addEventListener('click',loadFleet);
+  $('refreshDriversBtn').addEventListener('click',loadDrivers);
+  $('refreshMaintBtn').addEventListener('click',loadQueue);
+  $('tabFleet').addEventListener('click',()=>showTab('fleet'));
+  $('tabDrivers').addEventListener('click',()=>showTab('drivers'));
+  $('tabMaint').addEventListener('click',()=>showTab('maint'));
+  $('tabReports').addEventListener('click',()=>showTab('reports'));
+  $('newVehicleBtn').addEventListener('click',()=>openModal(null));
+  $('newDriverBtn').addEventListener('click',()=>openUserModal('DRIVER'));
+  $('newReviewerBtn').addEventListener('click',()=>openUserModal('REVIEWER'));
+  $('umCancel').addEventListener('click',closeUserModal);
+  $('umSave').addEventListener('click',saveUser);
+  document.querySelectorAll('#umMode button').forEach(b=>b.addEventListener('click',()=>setUserMode(b.getAttribute('data-m'))));
+  $('umPick').addEventListener('change',onPickUser);
+  $('vmCancel').addEventListener('click',closeModal);
+  $('vmSave').addEventListener('click',saveVehicle);
+  $('inspClose').addEventListener('click',()=>$('inspectModal').classList.add('hidden'));
+  $('inspRelease').addEventListener('click',releaseVehicle);
+
+  pollTimer=setInterval(()=>{ if(currentTab==='fleet'&&$('vehicleModal').classList.contains('hidden'))loadFleet(); if(currentTab==='maint'&&$('inspectModal').classList.contains('hidden'))loadQueue(); },20000);
+  if(token()) enterApp();
+})();
+</script>
+</body>
+</html>

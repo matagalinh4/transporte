@@ -1,0 +1,53 @@
+<?php
+require __DIR__ . '/../src/Database.php';
+require __DIR__ . '/../src/Jwt.php';
+require __DIR__ . '/../src/Auth.php';
+require __DIR__ . '/../src/controllers/AuthController.php';
+require __DIR__ . '/../src/controllers/TripController.php';
+require __DIR__ . '/../src/controllers/ChecklistController.php';
+require __DIR__ . '/../src/controllers/ReviewerController.php';
+require __DIR__ . '/../src/controllers/VehicleController.php';
+require __DIR__ . '/../src/controllers/DriverController.php';
+require __DIR__ . '/../src/controllers/UserController.php';
+require __DIR__ . '/../src/controllers/ReportController.php';
+
+header('Content-Type: application/json');
+
+$method = $_SERVER['REQUEST_METHOD'];
+$path   = '/' . trim(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/');
+$seg    = array_values(array_filter(explode('/', $path), fn($s) => $s !== ''));
+parse_str(parse_url($_SERVER['REQUEST_URI'], PHP_URL_QUERY) ?? '', $query);
+$body   = json_decode(file_get_contents('php://input'), true) ?? [];
+
+// estaticas
+if ($method === 'GET'  && $path === '/health')             { echo json_encode(['ok' => true]); exit; }
+if ($method === 'POST' && $path === '/auth/register')      { AuthController::register($body); exit; }
+if ($method === 'POST' && $path === '/auth/login')         { AuthController::login($body); exit; }
+if ($method === 'GET'  && $path === '/vehicles')           { VehicleController::list(); exit; }
+if ($method === 'POST' && $path === '/vehicles')           { VehicleController::create($body); exit; }
+if ($method === 'GET'  && $path === '/vehicles/available') { VehicleController::available(); exit; }
+if ($method === 'GET'  && $path === '/drivers')            { DriverController::list(); exit; }
+if ($method === 'POST' && $path === '/users')              { UserController::create($body); exit; }
+if ($method === 'GET'  && $path === '/users')              { UserController::listByRole($query['role'] ?? ''); exit; }
+if ($method === 'POST' && $path === '/trips/check-in')     { TripController::checkIn($body); exit; }
+if ($method === 'GET'  && $path === '/trips/active')       { TripController::active(); exit; }
+if ($method === 'GET'  && $path === '/maintenance/queue')  { ReviewerController::queue(); exit; }
+if ($method === 'GET'  && count($seg) === 2 && $seg[0] === 'reports') { ReportController::run($seg[1], $query); exit; }
+
+// 2 segmentos
+if ($method === 'PATCH' && count($seg) === 2 && $seg[0] === 'vehicles') { VehicleController::update($seg[1], $body); exit; }
+if ($method === 'PATCH' && count($seg) === 2 && $seg[0] === 'users')    { UserController::update($seg[1], $body); exit; }
+
+// 3 segmentos
+if ($method === 'GET'   && count($seg) === 3 && $seg[0] === 'vehicles'   && $seg[2] === 'inspection')  { ReviewerController::inspection($seg[1]); exit; }
+if ($method === 'POST'  && count($seg) === 3 && $seg[0] === 'trips'      && $seg[2] === 'checklist')   { ChecklistController::submit($seg[1], $body); exit; }
+if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'checklists' && $seg[2] === 'validate')    { ReviewerController::validate($seg[1], $body); exit; }
+if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'vehicles'   && $seg[2] === 'release')     { ReviewerController::release($seg[1], $body); exit; }
+if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'vehicles'   && $seg[2] === 'inactivate')  { VehicleController::inactivate($seg[1]); exit; }
+if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'vehicles'   && $seg[2] === 'activate')    { VehicleController::activate($seg[1]); exit; }
+if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'vehicles'   && $seg[2] === 'send-to-review') { VehicleController::sendToReview($seg[1]); exit; }
+if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'drivers'    && $seg[2] === 'approve')     { DriverController::approve($seg[1]); exit; }
+if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'drivers'    && $seg[2] === 'reject')      { DriverController::reject($seg[1]); exit; }
+
+http_response_code(404);
+echo json_encode(['error' => 'Rota não encontrada']);

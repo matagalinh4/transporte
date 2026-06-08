@@ -1,0 +1,10 @@
+RewriteEngine On
+
+# Preserva o header Authorization que o Apache costuma descartar
+RewriteCond %{HTTP:Authorization} ^(.+)$
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
+
+# Front controller: tudo que nao for arquivo/pasta real vai para index.php
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [QSA,L]
