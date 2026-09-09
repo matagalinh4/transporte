@@ -1,4 +1,5 @@
 RewriteEngine On
+DirectoryIndex index.html
 
 # Preserva o header Authorization que o Apache costuma descartar
 RewriteCond %{HTTP:Authorization} ^(.+)$

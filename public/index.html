@@ -695,9 +695,9 @@
     CHECKUP.forEach(g=>{
       html+='<div class="cgroup">'+esc(g.group)+'</div>';
       g.items.forEach(it=>{
-        checkup[it]='OK';
+        checkup[it]=null;
         html+='<div class="ci"><span class="ci-l">'+esc(it)+'</span><div class="ci-btns" data-item="'+esc(it)+'">'+
-          '<button data-s="OK" class="sel-ok">OK</button>'+
+          '<button data-s="OK">OK</button>'+
           '<button data-s="NOK">Não conf.</button>'+
           '<button data-s="NA">N/A</button></div></div>';
       });
@@ -724,6 +724,7 @@
   }
   async function releaseVehicle(){
     if(!inspectId)return;
+    if(Object.values(checkup).some(value=>value===null))return alert('Marque todos os itens do check-up antes de continuar.');
     const notes=(document.getElementById('inspNotes')||{}).value||'';
     const nok=Object.keys(checkup).filter(k=>checkup[k]==='NOK');
     if(nok.length){
@@ -732,7 +733,7 @@
     const r=await api('/vehicles/'+inspectId+'/release',{method:'PATCH',body:JSON.stringify({items:checkup,notes})});
     if(r.status===401)return logout(); if(!r.ok)return alert(r.data.error||'Erro');
     $('inspectModal').classList.add('hidden');
-    if(!r.data.released) alert('Inspeção registrada. Veículo mantido em manutenção pelos itens não conformes.');
+    if(!r.data.released) alert(r.data.status==='AWAITING_REVISION'?'Manutenção concluída. O veículo ainda precisa da revisão por quilometragem.':'Inspeção registrada. Veículo mantido em manutenção pelos itens não conformes.');
     loadQueue();
   }
 

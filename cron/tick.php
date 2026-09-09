@@ -8,7 +8,7 @@ $pdo = Database::pdo();
 $pdo->exec(
     "UPDATE vehicles
         SET status = 'AWAITING_REVISION'
-      WHERE status IN ('AVAILABLE','IN_ROUTE')
+      WHERE status = 'AVAILABLE'
         AND current_odometer >= last_revision_odometer + revision_threshold_km"
 );
 

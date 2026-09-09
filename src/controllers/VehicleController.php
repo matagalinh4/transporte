@@ -111,27 +111,45 @@ class VehicleController {
     }
 
     public static function inactivate(string $id): void {
-        Auth::requireRole('ADMIN');
-        $pdo = Database::pdo();
-        $st = $pdo->prepare('SELECT status FROM vehicles WHERE id = ?');
-        $st->execute([$id]);
-        $v = $st->fetch();
-        if (!$v) { http_response_code(404); echo json_encode(['error' => 'Veículo não encontrado']); return; }
-        if ($v['status'] === 'IN_ROUTE') { http_response_code(409); echo json_encode(['error' => 'Veículo em rota não pode ser inativado']); return; }
-        $pdo->prepare("UPDATE vehicles SET status='INACTIVE' WHERE id=?")->execute([$id]);
-        echo json_encode(['id' => $id, 'status' => 'INACTIVE']);
+        self::changeActiveState($id, false);
     }
 
     public static function activate(string $id): void {
+        self::changeActiveState($id, true);
+    }
+
+    private static function changeActiveState(string $id, bool $activate): void {
         Auth::requireRole('ADMIN');
         $pdo = Database::pdo();
-        $st = $pdo->prepare('SELECT status FROM vehicles WHERE id = ?');
-        $st->execute([$id]);
-        $v = $st->fetch();
-        if (!$v) { http_response_code(404); echo json_encode(['error' => 'Veículo não encontrado']); return; }
-        if ($v['status'] !== 'INACTIVE') { http_response_code(409); echo json_encode(['error' => 'Só veículos inativos podem ser reativados']); return; }
-        $pdo->prepare("UPDATE vehicles SET status='AVAILABLE' WHERE id=?")->execute([$id]);
-        echo json_encode(['id' => $id, 'status' => 'AVAILABLE']);
+        try {
+            $pdo->beginTransaction();
+            $st = $pdo->prepare('SELECT status, current_odometer, last_revision_odometer, revision_threshold_km FROM vehicles WHERE id = ? FOR UPDATE');
+            $st->execute([$id]);
+            $v = $st->fetch();
+            if (!$v) { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Veículo não encontrado']); return; }
+            $active = $pdo->prepare("SELECT 1 FROM trips WHERE vehicle_id = ? AND status = 'ACTIVE'");
+            $active->execute([$id]);
+            if ($active->fetch()) { $pdo->rollBack(); http_response_code(409); echo json_encode(['error' => 'Veículo em viagem não pode mudar de disponibilidade']); return; }
+            $maintenance = $pdo->prepare('SELECT 1 FROM maintenance_orders WHERE vehicle_id = ? AND is_open = 1');
+            $maintenance->execute([$id]);
+            $hasMaintenance = (bool)$maintenance->fetch();
+            if ($activate) {
+                if ($v['status'] !== 'INACTIVE') { $pdo->rollBack(); http_response_code(409); echo json_encode(['error' => 'Só veículos inativos podem ser reativados']); return; }
+                $status = $hasMaintenance ? 'MAINTENANCE'
+                    : ((int)$v['current_odometer'] >= (int)$v['last_revision_odometer'] + (int)$v['revision_threshold_km'] ? 'AWAITING_REVISION' : 'AVAILABLE');
+            } else {
+                if (!in_array($v['status'], ['AVAILABLE', 'INACTIVE'], true) || $hasMaintenance) {
+                    $pdo->rollBack(); http_response_code(409); echo json_encode(['error' => 'Conclua a manutenção ou revisão antes de inativar']); return;
+                }
+                $status = 'INACTIVE';
+            }
+            $pdo->prepare('UPDATE vehicles SET status = ? WHERE id = ?')->execute([$status, $id]);
+            $pdo->commit();
+            echo json_encode(['id' => $id, 'status' => $status]);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            http_response_code(500); echo json_encode(['error' => 'Falha ao alterar disponibilidade']);
+        }
     }
 
     public static function sendToReview(string $id): void {

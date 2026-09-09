@@ -1,5 +1,5 @@
 <?php
-// Gerado automaticamente pelo install.sh. NAO versionar este arquivo.
+// Copie para config.php e preencha os valores locais. Não versione config.php.
 return [
     'db_host'    => 'localhost',
     'db_name'    => 'fleet',

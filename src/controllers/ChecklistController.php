@@ -10,11 +10,20 @@ class ChecklistController {
                 return;
             }
         }
-        $type = strtoupper((string)$b['type']);
+        if (!is_string($b['type']) || !is_int($b['fuelLevel']) || $b['fuelLevel'] < 0 || $b['fuelLevel'] > 100
+            || !is_bool($b['tiresOk']) || !is_bool($b['hasBodyDamage'])
+            || (isset($b['notes']) && !is_string($b['notes']))) {
+            http_response_code(422); echo json_encode(['error' => 'Informe combustível de 0 a 100 e condições como true/false']); return;
+        }
+        $type = strtoupper($b['type']);
         if (!in_array($type, ['DEPARTURE', 'RETURN'], true)) {
             http_response_code(422);
             echo json_encode(['error' => 'type deve ser DEPARTURE ou RETURN']);
             return;
+        }
+
+        if ($type === 'RETURN' && (!is_int($b['endOdometer'] ?? null) || $b['endOdometer'] < 0 || $b['endOdometer'] > 2147483647)) {
+            http_response_code(422); echo json_encode(['error' => 'endOdometer deve ser um inteiro não negativo']); return;
         }
 
         $pdo = Database::pdo();
@@ -32,7 +41,13 @@ class ChecklistController {
             $dup->execute([$tripId, $type]);
             if ($dup->fetch()) { $pdo->rollBack(); http_response_code(409); echo json_encode(['error' => "Checklist de $type já enviado"]); return; }
 
-            $vst = $pdo->prepare('SELECT current_odometer, last_revision_odometer, revision_threshold_km FROM vehicles WHERE id = ? FOR UPDATE');
+            if ($type === 'RETURN') {
+                $departure = $pdo->prepare("SELECT 1 FROM checklists WHERE trip_id = ? AND type = 'DEPARTURE'");
+                $departure->execute([$tripId]);
+                if (!$departure->fetch()) { $pdo->rollBack(); http_response_code(409); echo json_encode(['error' => 'Envie o checklist de saída antes do retorno']); return; }
+            }
+
+            $vst = $pdo->prepare('SELECT status, current_odometer, last_revision_odometer, revision_threshold_km FROM vehicles WHERE id = ? FOR UPDATE');
             $vst->execute([$trip['vehicle_id']]);
             $veh = $vst->fetch();
 
@@ -62,15 +77,23 @@ class ChecklistController {
             } else { // RETURN
                 if (!isset($b['endOdometer'])) { $pdo->rollBack(); http_response_code(422); echo json_encode(['error' => 'endOdometer é obrigatório no retorno']); return; }
                 $endOdo = (int)$b['endOdometer'];
-                if ($endOdo < (int)$trip['start_odometer']) { $pdo->rollBack(); http_response_code(422); echo json_encode(['error' => 'endOdometer menor que o inicial']); return; }
+                if ($endOdo < max((int)$trip['start_odometer'], (int)$veh['current_odometer'])) { $pdo->rollBack(); http_response_code(422); echo json_encode(['error' => 'endOdometer menor que a quilometragem registrada']); return; }
 
                 $pdo->prepare('UPDATE trips SET status = ?, end_odometer = ?, ended_at = NOW() WHERE id = ?')->execute(['COMPLETED', $endOdo, $tripId]);
                 $pdo->prepare('UPDATE vehicles SET current_odometer = ? WHERE id = ?')->execute([$endOdo, $trip['vehicle_id']]);
 
+                $maintenance = $pdo->prepare('SELECT 1 FROM maintenance_orders WHERE vehicle_id = ? AND is_open = 1');
+                $maintenance->execute([$trip['vehicle_id']]);
+                $hasOpenMaintenance = (bool)$maintenance->fetch();
                 if ($reproved) {
                     self::block($pdo, $trip['vehicle_id'], $u['sub'], 'Checklist de retorno reprovado');
                     $newStatus = 'MAINTENANCE';
-                } elseif ($endOdo >= (int)$veh['last_revision_odometer'] + (int)$veh['revision_threshold_km']) {
+                } elseif ($veh['status'] === 'INACTIVE') {
+                    $newStatus = 'INACTIVE';
+                } elseif ($veh['status'] === 'MAINTENANCE' || $hasOpenMaintenance) {
+                    $pdo->prepare("UPDATE vehicles SET status = 'MAINTENANCE' WHERE id = ?")->execute([$trip['vehicle_id']]);
+                    $newStatus = 'MAINTENANCE';
+                } elseif ($veh['status'] === 'AWAITING_REVISION' || $endOdo >= (int)$veh['last_revision_odometer'] + (int)$veh['revision_threshold_km']) {
                     $pdo->prepare("UPDATE vehicles SET status = 'AWAITING_REVISION' WHERE id = ?")->execute([$trip['vehicle_id']]);
                     $newStatus = 'AWAITING_REVISION';
                 } else {
