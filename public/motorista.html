@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Frota — Motorista</title>
 <script>try{if(localStorage.getItem('fleet_theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
 <style>
@@ -104,15 +104,17 @@
   .result h3{margin:12px 0 6px;font-size:20px}
   .result p{color:var(--muted)}
 </style>
+<link rel="stylesheet" href="/assets/ui.css">
+<script src="/assets/ui.js" defer></script>
 </head>
-<body>
+<body class="driver">
 <div class="wrap">
 
   <button class="hamburger hamburger-fixed" id="hamburgerLogin" aria-label="Menu">☰</button>
 
   <!-- LOGIN -->
   <div id="loginView" style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:24px">
-    <div class="area-tag"><span class="ico">🚚</span> Área do Motorista</div>
+    <div class="driver-intro"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true">F</span>Controle de Frota</div><h1>Pronto para<br>o próximo caminho?</h1></div><div class="area-tag">Área do Motorista</div>
     <p class="sub">Entre para iniciar sua rota</p>
     <label for="email">E-mail</label>
     <input id="email" type="email" autocomplete="username" placeholder="voce@empresa.com">
@@ -120,7 +122,7 @@
     <input id="password" type="password" autocomplete="current-password" placeholder="••••••••">
     <button id="loginBtn" class="btn">Entrar</button>
     <button id="backToAreas" class="btn-back">← Não é motorista? Escolher outra área</button>
-    <div id="loginMsg" class="msg"></div>
+    <div id="loginMsg" class="msg" role="status" aria-live="polite"></div>
   </div>
 
   <div id="menuDrawer" class="drawer hidden">
@@ -144,7 +146,7 @@
   <!-- APP -->
   <div id="appView" class="hidden" style="flex:1;display:flex;flex-direction:column">
     <header>
-      <div class="t"><button class="hamburger" id="hamburger" aria-label="Menu">☰</button> 🚚 Motorista</div>
+      <div class="t"><button class="hamburger" id="hamburger" aria-label="Menu">☰</button> <span>Minha jornada</span></div>
     </header>
     <main id="content"><div class="center">Carregando...</div></main>
   </div>
@@ -242,14 +244,14 @@
     const r=await api('/vehicles/available');
     if(r.status===401)return logout();
     availableVehicles=(r.data.vehicles)||[];
-    let body='<h2>Iniciar rota</h2><p class="sub">Toque no veículo para ver os detalhes</p>';
+    let body='<div class="eyebrow">Sua jornada começa aqui</div><h2>Vamos para a próxima rota?</h2><p class="sub">Toque no veículo para ver os detalhes</p>';
     if(!availableVehicles.length){ body+='<div class="center">Nenhum veículo disponível no momento.</div>'; }
     else{
       body+='<div class="vlist">'+availableVehicles.map(v=>
-        '<div class="vitem" onclick="DRV.detail(\''+v.id+'\')">'+
+        '<button type="button" class="vitem" onclick="DRV.detail(\''+v.id+'\')">'+
         '<div class="plate">'+esc(v.plate)+'</div>'+
         '<div class="model">'+esc(v.brand)+' '+esc(v.model)+' · '+esc(v.year)+'</div>'+
-        '<div class="km">'+(+v.current_odometer||0).toLocaleString('pt-BR')+' km</div></div>').join('')+'</div>';
+        '<div class="km">'+(+v.current_odometer||0).toLocaleString('pt-BR')+' km</div></button>').join('')+'</div>';
     }
     $('content').innerHTML=body;
   }
@@ -285,7 +287,7 @@
     const isReturn=type==='RETURN';
     const title=isReturn?'Checklist de Retorno':'Checklist de Saída';
     const subt=isReturn?'Confira o veículo antes de devolver':'Confira o veículo antes de sair';
-    let html='<h2>'+title+'</h2><p class="sub">'+subt+'</p>'+
+    let html='<div class="driver-step" aria-label="Etapas da viagem"><span>01 / Veículo</span><span class="'+(!isReturn?'current':'')+'">02 / Saída</span><span class="'+(isReturn?'current':'')+'">03 / Retorno</span></div><h2>'+title+'</h2><p class="sub">'+subt+'</p>'+
       '<div class="trip-card"><div class="plate">'+esc(trip.plate)+'</div><div class="model">'+esc(trip.brand)+' '+esc(trip.model)+'</div></div>'+
       '<label>Nível de combustível <span class="fuel-val" id="fuelVal">50%</span></label>'+
       '<input type="range" id="fuel" min="0" max="100" value="50" oninput="document.getElementById(\'fuelVal\').textContent=this.value+\'%\'">'+
@@ -390,3 +392,4 @@
 </script>
 </body>
 </html>
+

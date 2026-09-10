@@ -3,6 +3,25 @@
 Aplicação PHP com painel administrativo, área do motorista, viagens, checklists,
 inspeções de manutenção e relatórios. Não utiliza Composer nem um processo de build.
 
+## Interface e teste local
+
+Os dois painéis compartilham `public/assets/ui.css` e `public/assets/ui.js`.
+A interface inclui navegação lateral em telas grandes, busca por placa/marca/modelo,
+filtro por situação, indicador de quilometragem até a revisão, modo escuro e controles
+adaptados ao celular. Os diálogos permitem foco por teclado e fechamento por Escape.
+Publique a pasta `public/assets` junto com as páginas HTML.
+
+Para instalar em uma pasta de desenvolvimento no Ubuntu/WSL:
+
+```bash
+bash setup-wsl.sh
+bash start-wsl.sh
+```
+
+O instalador configura PHP e MariaDB, cria um banco local separado e solicita a conta
+de administrador. O painel fica em `http://localhost:8080`. O arquivo `dev-router.php`
+atende as páginas e os assets no servidor de desenvolvimento do PHP.
+
 ## Requisitos e instalação
 
 - PHP 8.1 ou superior com PDO MySQL.
