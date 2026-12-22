@@ -24,7 +24,7 @@
   const CSTATUS = { SUBMITTED: 'A validar', APPROVED: 'Aprovado', REJECTED: 'Reprovado' };
   const VST = { AVAILABLE: 'Disponível', IN_ROUTE: 'Em rota', MAINTENANCE: 'Manutenção', AWAITING_REVISION: 'Aguard. revisão', INACTIVE: 'Inativo' };
   const TST = { ACTIVE: 'Em andamento', COMPLETED: 'Concluída', ABORTED: 'Abortada' };
-  const TAB_TITLES = { fleet: 'Frota', vehicles: 'Veículos', drivers: 'Motoristas', maint: 'Manutenção', routes: 'Rotas', occurrences: 'Ocorrências', reports: 'Relatórios' };
+  const TAB_TITLES = { fleet: 'Dashboard', vehicles: 'Veículos', drivers: 'Motoristas', reviewers: 'Revisores', maint: 'Manutenção', routes: 'Rotas', occurrences: 'Ocorrências', reports: 'Relatórios' };
   const ROUTE_STATUS = { ASSIGNED: 'Determinada', IN_PROGRESS: 'Em andamento', COMPLETED: 'Concluída', CANCELED: 'Cancelada' };
   const OCC_STATUS = { OPEN: 'Aberta', RESOLVED: 'Resolvida' };
   const ROLE_INTENT = {
@@ -63,6 +63,8 @@
     editingId: null,
     userRole: 'DRIVER', userMode: 'new', editUserId: null, userCache: {},
     drivers: [], driversLoaded: false,
+    reviewers: [], reviewersLoaded: false,
+    userPreselect: null,
     inspectId: null, checkup: {}, inspectNotes: '',
     routes: [], routesLoaded: false,
     occurrences: [], occurrencesLoaded: false,
@@ -155,6 +157,7 @@
     state.user = null; state.role = ''; state.vehicles = []; state.fleetLoaded = false;
     state.vehVehicles = []; state.vehLoaded = false; state.vehDetailId = null;
     state.queue = []; state.queueLoaded = false; state.drivers = []; state.driversLoaded = false;
+    state.reviewers = []; state.reviewersLoaded = false; state.userPreselect = null;
     state.routes = []; state.routesLoaded = false; state.occurrences = []; state.occurrencesLoaded = false; state.overview = null;
     state.editingId = null; state.inspectId = null; state.checkup = {}; state.inspectNotes = '';
     state.reportsInited = false; state.activeReport = 'summary'; state.entityCache = {};
@@ -267,10 +270,10 @@
   }
 
   function showTab(tab) {
-    if ((tab === 'drivers' || tab === 'reports' || tab === 'routes') && state.role !== 'ADMIN') tab = 'fleet';
+    if ((tab === 'drivers' || tab === 'reviewers' || tab === 'reports' || tab === 'routes') && state.role !== 'ADMIN') tab = 'fleet';
     if (tab === 'maint' && state.role !== 'REVIEWER') tab = 'fleet';
     state.tab = tab;
-    ['fleet', 'vehicles', 'drivers', 'maint', 'routes', 'occurrences', 'reports'].forEach((k) => {
+    ['fleet', 'vehicles', 'drivers', 'reviewers', 'maint', 'routes', 'occurrences', 'reports'].forEach((k) => {
       const v = $(k + 'View');
       if (v) v.classList.toggle('hidden', k !== tab);
     });
@@ -280,6 +283,7 @@
     if (tab === 'fleet') { loadFleet(); loadOverview(); }
     else if (tab === 'vehicles') loadVehiclesScreen();
     else if (tab === 'drivers') loadDrivers();
+    else if (tab === 'reviewers') loadReviewers();
     else if (tab === 'maint') loadQueue();
     else if (tab === 'routes') loadRoutes();
     else if (tab === 'occurrences') loadOccurrences();
@@ -646,10 +650,43 @@
   }
 
   /* ======================================================================
+     REVISORES (tela própria no menu)
+     ====================================================================== */
+  async function loadReviewers(silent) {
+    if (!silent && !state.reviewersLoaded) $('reviewers').innerHTML = '<div class="loading-block"><div class="spinner"></div><span>Carregando revisores…</span></div>';
+    const r = await api('/users?role=REVIEWER');
+    if (r.status === 401) return;
+    if (!r.ok) {
+      if (!silent || !state.reviewersLoaded) $('reviewers').innerHTML = emptyState('alert-triangle', 'Erro ao carregar', r.data.error || 'Não foi possível obter a lista de revisores.');
+      return;
+    }
+    state.reviewers = r.data.users || [];
+    state.reviewersLoaded = true;
+    renderReviewers();
+  }
+
+  function renderReviewers() {
+    const list = state.reviewers;
+    $('reviewerCount').textContent = list.length + (list.length === 1 ? ' revisor' : ' revisores');
+    if (!list.length) {
+      $('reviewers').innerHTML = emptyState('wrench', 'Nenhum revisor cadastrado', 'Use o botão “Revisor” para cadastrar o primeiro revisor da equipe.');
+      return;
+    }
+    const rows = list.map((u) => '<tr>' +
+      '<td><div class="td-user"><span class="avatar">' + esc(F.initials(u.name)) + '</span><div><strong>' + esc(u.name) + '</strong><span>' + esc(u.email) + '</span></div></div></td>' +
+      '<td>' + esc(u.phone || '—') + '</td>' +
+      '<td><span class="badge ' + esc(u.status || 'ACTIVE') + '">' + esc(DSTATUS[u.status] || u.status || 'Ativo') + '</span></td>' +
+      '<td><div class="td-actions"><button class="btn btn-secondary btn-sm" type="button" data-reviewer-action="edit" data-id="' + esc(u.id) + '">' + icon('edit', 'i-sm') + ' Editar</button></div></td>' +
+    '</tr>').join('');
+    $('reviewers').innerHTML = '<div class="table-wrap"><table class="data"><thead><tr><th>Revisor</th><th>Telefone</th><th>Status</th><th>Ações</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+
+  /* ======================================================================
      USUÁRIOS (motoristas / revisores)
      ====================================================================== */
-  function openUserModal(roleVal, mode) {
+  function openUserModal(roleVal, mode, preselectId) {
     state.userRole = roleVal;
+    state.userPreselect = preselectId || null;
     $('umTitle').textContent = roleVal === 'DRIVER' ? 'Motoristas' : 'Revisores';
     $('umSub').textContent = roleVal === 'DRIVER' ? 'Cadastre ou edite motoristas da equipe.' : 'Cadastre ou edite revisores da equipe.';
     $('umLicenseWrap').classList.toggle('hidden', roleVal !== 'DRIVER');
@@ -697,6 +734,11 @@
     us.forEach((u) => { state.userCache[u.id] = u; });
     $('umPick').innerHTML = '<option value="">— selecione —</option>' + us.map((u) => '<option value="' + esc(u.id) + '">' + esc(u.name) + ' (' + esc(u.email) + ')</option>').join('');
     if (!us.length) $('umPick').innerHTML = '<option value="">(nenhum cadastrado)</option>';
+    if (state.userPreselect && us.some((u) => u.id === state.userPreselect)) {
+      $('umPick').value = state.userPreselect;
+      state.userPreselect = null;
+      onPickUser();
+    }
   }
   function onPickUser() {
     state.editUserId = $('umPick').value || null;
@@ -732,6 +774,7 @@
       closeUserModal();
       toast('Cadastro atualizado.', 'success');
       if (state.userRole === 'DRIVER' && state.tab === 'drivers') loadDrivers();
+      if (state.userRole === 'REVIEWER' && (state.tab === 'reviewers' || state.reviewersLoaded)) loadReviewers(true);
       return;
     }
 
@@ -748,6 +791,7 @@
     closeUserModal();
     toast((state.userRole === 'DRIVER' ? 'Motorista' : 'Revisor') + ' cadastrado e ativo.', 'success');
     if (state.userRole === 'DRIVER' && state.tab === 'drivers') loadDrivers();
+    if (state.userRole === 'REVIEWER' && (state.tab === 'reviewers' || state.reviewersLoaded)) loadReviewers(true);
   }
 
   /* ======================================================================
@@ -2052,6 +2096,13 @@
 
     // motoristas
     $('refreshDriversBtn').addEventListener('click', () => loadDrivers());
+    // revisores (tela própria)
+    $('refreshReviewersBtn').addEventListener('click', () => loadReviewers());
+    $('editReviewerPageBtn').addEventListener('click', () => openUserModal('REVIEWER', 'edit'));
+    $('reviewers').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-reviewer-action="edit"]');
+      if (btn) openUserModal('REVIEWER', 'edit', btn.getAttribute('data-id'));
+    });
     $('newDriverPageBtn').addEventListener('click', () => openUserModal('DRIVER', 'new'));
     $('editDriverPageBtn').addEventListener('click', () => openUserModal('DRIVER', 'edit'));
     $('statusPageBtn').addEventListener('click', () => openStatusModal(null));
@@ -2120,7 +2171,7 @@
     $('userForm').addEventListener('submit', saveUser);
     $('umMode').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-m]');
-      if (b) setUserMode(b.getAttribute('data-m'));
+      if (b) { state.userPreselect = null; setUserMode(b.getAttribute('data-m')); }
     });
     $('umPick').addEventListener('change', onPickUser);
     $('umToggleActive').addEventListener('click', async () => {

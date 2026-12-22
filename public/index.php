@@ -59,7 +59,7 @@ if ($isMultipart) {
 if ($method === 'GET' && $path === '/health') {
     $db = false;
     try { Database::pdo()->query('SELECT 1'); $db = true; } catch (Throwable $e) {}
-    echo json_encode(['ok' => true, 'db' => $db, 'version' => '2.2.8']);
+    echo json_encode(['ok' => true, 'db' => $db, 'version' => '2.2.9']);
     exit;
 }
 if ($method === 'POST' && $path === '/auth/register')      { AuthController::register($body); exit; }
