@@ -365,11 +365,11 @@
 
     if (isReturn) {
       const rd = trip.route_distance_km != null ? String(trip.route_distance_km) : '';
-      const dep = trip.departure_time ? String(trip.departure_time).slice(0, 5) : '';
+      const dep = trip.departure_time ? String(trip.departure_time).slice(0, 5) : F.fmtTime(trip.started_at);
       const ret = trip.return_time ? String(trip.return_time).slice(0, 5) : '';
       html += '<div class="route-data"><div class="rd-title">' + icon('route') + ' Dados da rota <span>(opcional)</span></div>' +
         '<div class="rd-grid">' +
-          '<div class="drv-field"><label for="endRouteDistance">Distância da rota (km)</label><input type="number" id="endRouteDistance" step="0.1" min="0" inputmode="decimal" value="' + esc(rd) + '" placeholder="Ex.: 120,5"></div>' +
+          '<div class="drv-field"><label for="endRouteDistance">Quilometragem da rota / distância (km)</label><input type="number" id="endRouteDistance" step="0.1" min="0" inputmode="decimal" value="' + esc(rd) + '" placeholder="Ex.: 120,5"></div>' +
           '<div class="drv-field"><label for="endDeparture">Horário de saída</label><input type="time" id="endDeparture" value="' + esc(dep) + '"></div>' +
           '<div class="drv-field"><label for="endReturn">Horário de retorno</label><input type="time" id="endReturn" value="' + esc(ret) + '"></div>' +
         '</div>' +
@@ -532,8 +532,8 @@
       '</div>' +
       '<div class="route-data"><div class="rd-title">' + icon('route') + ' Dados da rota <span>(opcional)</span></div>' +
         '<div class="rd-grid">' +
-          '<div class="drv-field"><label for="routeDistance">Distância da rota (km)</label><input type="number" id="routeDistance" step="0.1" min="0" inputmode="decimal" value="' + esc(trip.route_distance_km != null ? trip.route_distance_km : '') + '" placeholder="Ex.: 120,5"></div>' +
-          '<div class="drv-field"><label for="routeDeparture">Horário de saída</label><input type="time" id="routeDeparture" value="' + esc(trip.departure_time ? String(trip.departure_time).slice(0, 5) : '') + '"></div>' +
+          '<div class="drv-field"><label for="routeDistance">Quilometragem da rota / distância (km)</label><input type="number" id="routeDistance" step="0.1" min="0" inputmode="decimal" value="' + esc(trip.route_distance_km != null ? trip.route_distance_km : '') + '" placeholder="Ex.: 120,5"></div>' +
+          '<div class="drv-field"><label for="routeDeparture">Horário de saída</label><input type="time" id="routeDeparture" value="' + esc(trip.departure_time ? String(trip.departure_time).slice(0, 5) : F.fmtTime(trip.started_at)) + '"></div>' +
           '<div class="drv-field"><label for="routeReturn">Horário de retorno</label><input type="time" id="routeReturn" value="' + esc(trip.return_time ? String(trip.return_time).slice(0, 5) : '') + '"></div>' +
         '</div>' +
         '<div class="field-hint">Opcional — usado nos relatórios de motoristas por horário e quilometragem.</div>' +

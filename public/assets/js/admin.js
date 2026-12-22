@@ -32,6 +32,7 @@
     { k: 'by-driver', label: 'Todos os motoristas', icon: 'users' },
     { k: 'driver-ranking', label: 'Ranking de quilometragem', icon: 'award' },
     { k: 'driver-hours', label: 'Motoristas por horário', icon: 'clock' },
+    { k: 'fines', label: 'Multas', icon: 'alert-triangle' },
     { k: 'by-vehicle', label: 'Todos os veículos', icon: 'truck' },
     { k: 'period', label: 'Por período', icon: 'calendar', period: true },
     { k: 'revisions', label: 'Revisões', icon: 'shield' },
@@ -1198,6 +1199,7 @@
       $('repEntityWrap').classList.add('hidden');
     }
     $('repPeriodWrap').classList.toggle('hidden', !def.period);
+    $('repFineStatusWrap').classList.toggle('hidden', k !== 'fines');
     runReport();
   }
 
@@ -1218,6 +1220,28 @@
     $('repEntity').innerHTML = list.length
       ? list.map((o) => '<option value="' + esc(o.id) + '">' + esc(o.label) + '</option>').join('')
       : '<option value="">(nenhum cadastrado)</option>';
+  }
+
+  function ymdLocal(d) {
+    const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+  }
+  function applyQuickPreset(preset) {
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    const from = new Date(now);
+    const to = new Date(now);
+    if (preset === '7d') from.setDate(now.getDate() - 6);
+    else if (preset === '30d') from.setDate(now.getDate() - 29);
+    else if (preset === 'month') from.setTime(new Date(now.getFullYear(), now.getMonth(), 1).getTime());
+    else if (preset === 'year') from.setTime(new Date(now.getFullYear(), 0, 1).getTime());
+    $('repFrom').value = ymdLocal(from);
+    $('repTo').value = ymdLocal(to);
+    document.querySelectorAll('.rep-preset').forEach((b) => b.classList.toggle('on', b.getAttribute('data-preset') === preset));
+    runReport();
+  }
+  function clearPresetHighlight() {
+    document.querySelectorAll('.rep-preset').forEach((b) => b.classList.remove('on'));
   }
 
   function reportPeriodText() {
@@ -1265,6 +1289,10 @@
         return;
       }
       qs.push('id=' + encodeURIComponent(id));
+    }
+    if (state.activeReport === 'fines') {
+      const st = $('repFineStatus').value;
+      if (st) qs.push('status=' + encodeURIComponent(st));
     }
     const r = await api('/reports/' + endpoint + (qs.length ? '?' + qs.join('&') : ''));
     if (r.status === 401) return;
@@ -1364,6 +1392,31 @@
           r.driver, F.fmtDate(r.trip_date), r.departure_time || '—', r.return_time || '—',
           ((r.plate || '') + ' ' + (r.model || '')).trim(), TST[r.status] || r.status,
           r.km == null ? '—' : F.fmtKm(r.km), r.route_distance_km == null ? '—' : F.fmtKmExact(r.route_distance_km)
+        ])
+      );
+      return html;
+    }
+    if (d.type === 'fines') {
+      const rows = d.rows || [];
+      const tt = d.totals || {};
+      let html = cards([
+        ['Multas no período', (+tt.count || 0)], ['Valor total', F.fmtBRL(tt.amount)],
+        ['Pendentes de ciência', (+tt.pending || 0)], ['Cientes', (+tt.acknowledged || 0)],
+        ['Motoristas multados', (+tt.drivers || 0)]
+      ]);
+      const chartItems = (d.byDriver || []).slice(0, 10).map((x) => ({
+        label: x.driver, value: Number(x.count) || 0,
+        title: x.driver + ' · ' + x.count + ' multa(s) · ' + F.fmtBRL(x.amount)
+      }));
+      html += hBarChart(chartItems, 'Multas por motorista (quantidade)');
+      html += repTable(
+        ['Data/hora', 'Motorista', 'Veículo', 'Local', 'Descrição', 'Valor', 'Ciência'],
+        rows.map((r) => [
+          F.fmtDateTime(r.fine_date), r.driver,
+          r.plate ? ((r.plate || '') + ' ' + (r.model || '')).trim() : '—',
+          r.location, r.description,
+          r.amount == null ? '—' : F.fmtBRL(r.amount),
+          r.acknowledged_at ? 'Ciente em ' + F.fmtDateTime(r.acknowledged_at) : 'Pendente'
         ])
       );
       return html;
@@ -1620,10 +1673,20 @@
       const b = e.target.closest('.rep-chip');
       if (b) selectReport(b.getAttribute('data-k'));
     });
-    $('repApply').addEventListener('click', runReport);
-    $('repClear').addEventListener('click', () => { $('repFrom').value = ''; $('repTo').value = ''; runReport(); });
+    $('repApply').addEventListener('click', () => { clearPresetHighlight(); runReport(); });
+    $('repClear').addEventListener('click', () => {
+      $('repFrom').value = ''; $('repTo').value = '';
+      $('repFineStatus').value = '';
+      clearPresetHighlight();
+      runReport();
+    });
     $('repEntity').addEventListener('change', runReport);
     $('repGran').addEventListener('change', runReport);
+    $('repFineStatus').addEventListener('change', runReport);
+    $('repQuick').addEventListener('click', (e) => {
+      const b = e.target.closest('.rep-preset');
+      if (b) applyQuickPreset(b.getAttribute('data-preset'));
+    });
     $('repPrint').addEventListener('click', () => window.print());
     $('repCsv').addEventListener('click', exportCSV);
   }

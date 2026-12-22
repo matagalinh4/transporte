@@ -76,6 +76,7 @@
   const fmtInt = (n) => (Number(n) || 0).toLocaleString('pt-BR');
   const fmtKm = (n) => fmtInt(Math.round(Number(n) || 0)) + ' km';
   const fmtKmExact = (n) => (Number(n) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' km';
+  const fmtBRL = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const fmtMin = (m) => {
     m = Math.round(Number(m) || 0);
     const h = Math.floor(m / 60), mm = m % 60;
@@ -382,7 +383,7 @@
   }
 
   window.Fleet = {
-    KEYS, icon, esc, fmtInt, fmtKm, fmtKmExact, fmtMin, fmtDate, fmtDateTime, fmtTime, parseDate,
+    KEYS, icon, esc, fmtInt, fmtKm, fmtKmExact, fmtBRL, fmtMin, fmtDate, fmtDateTime, fmtTime, parseDate,
     initials, roleLabel, debounce, sleep,
     getToken, getRole, getUser, setSession, clearSession, decodeJwt, tokenExp,
     api, refreshSession, scheduleRefresh, stopRefreshLoop, ensureFreshSession, onUnauthorized,

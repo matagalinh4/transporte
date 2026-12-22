@@ -497,6 +497,16 @@ video.occ-media { object-fit: contain; background: #000; }
 .inspect-occ .occ-media-grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); margin: 8px 0 0; }
 .inspect-occ .occ-media { height: 84px; }
 
+.rep-presets { flex-basis: 100%; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted); padding-top: 2px; }
+.rep-presets > span { font-weight: 650; margin-right: 2px; }
+.rep-preset {
+  padding: 5px 11px; min-height: 30px; border-radius: 99px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--ink-2); font-size: 12px; font-weight: 600;
+  transition: border-color var(--ease), color var(--ease), background var(--ease);
+}
+.rep-preset:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.rep-preset.on { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+
 @media (max-width: 1180px) { .panorama { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 720px) {
   .panorama { grid-template-columns: 1fr; }

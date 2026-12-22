@@ -95,15 +95,21 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
   motorista ativo. O motorista vê a rota na área dele; ao fazer check-in a rota pendente mais antiga é
   vinculada à viagem automaticamente, aparecendo em rota, e é concluída no checklist de retorno (ou
   devolvida se a saída for reprovada).
-- **Dados da rota em “Em rota” (opcionais)**: o motorista informa a **distância da rota (km)** e os
-  **horários de saída e retorno** (HH:MM) na tela “Em rota” (botão “Salvar dados da rota”) e também no
-  checklist de retorno; se ficar em branco, os relatórios usam os horários reais de início/término.
+- **Dados da rota em “Em rota” (opcionais)**: o motorista informa a **quilometragem da rota / distância
+  (km)** e os **horários de saída e retorno** (HH:MM) na tela “Em rota” (botão “Salvar dados da rota”)
+  e também no checklist de retorno. O horário de saída já vem sugerido com o início da viagem e pode
+  ser editado ou limpo; se ficar em branco, os relatórios usam os horários reais de início/término.
 - **Relatórios de motoristas por horário e quilometragem**: novos relatórios **“Ranking de
   quilometragem”** (motoristas ordenados por km rodados, com distância das rotas, média por viagem e
   gráfico dos maiores) e **“Motoristas por horário”** (viagens por horário de saída, com saída, retorno,
   km rodados e distância da rota, gráfico por hora e filtro de período). Exportação CSV e impressão
   funcionam para ambos; os relatórios “Todos os motoristas” e “Motoristas (detalhe)” também exibem a
   distância das rotas e horários.
+- **Relatório de Multas (busca por período)**: botão **“Multas”** em Relatórios com filtro **De/Até**,
+  atalhos de período rápido (**Hoje**, **Últimos 7 dias**, **Últimos 30 dias**, **Este mês**, **Este ano**)
+  e filtro por situação de ciência (**Todas**, **Pendentes**, **Cientes**). Mostra cards (quantidade,
+  valor total, pendentes, cientes, motoristas multados), gráfico de multas por motorista e tabela com
+  data/hora, motorista, veículo, local, descrição, valor e ciência; com impressão e CSV.
 
 ### API (JSON, autenticação `Authorization: Bearer <token>`)
 
@@ -140,7 +146,7 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 | GET | `/routes/my` | DRIVER | Rotas determinadas pendentes do motorista |
 | PATCH | `/routes/{id}/cancel` | ADMIN | Cancela rota ainda não iniciada |
 | GET | `/dashboard/overview` | ADMIN, REVIEWER | Panorama: em movimento, parado com carro, sem carro, carros sem motorista |
-| GET | `/reports/{tipo}` | ADMIN | Relatórios: `summary`, `by-driver`, `driver-ranking` (mais km), `driver-hours` (motoristas por horário), `by-vehicle`, `by-hour`, `by-day`, `by-week`, `by-month`, `revisions`, `driver-vehicle`, `driver-detail`, `vehicle-detail`, `reviewer-detail` |
+| GET | `/reports/{tipo}` | ADMIN | Relatórios: `summary`, `by-driver`, `driver-ranking` (mais km), `driver-hours` (motoristas por horário), `fines` (multas; aceita `from`, `to`, `status=pending\|acknowledged`), `by-vehicle`, `by-hour`, `by-day`, `by-week`, `by-month`, `revisions`, `driver-vehicle`, `driver-detail`, `vehicle-detail`, `reviewer-detail` |
 
 ---
 

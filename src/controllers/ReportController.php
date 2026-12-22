@@ -26,6 +26,7 @@ class ReportController {
             case 'by-driver':      self::byDriver($pdo, $q); break;
             case 'driver-ranking': self::driverRanking($pdo, $q); break;
             case 'driver-hours':   self::driverHours($pdo, $q); break;
+            case 'fines':          self::fines($pdo, $q); break;
             case 'by-vehicle':     self::byVehicle($pdo, $q); break;
             case 'by-hour':        self::byHour($pdo, $q); break;
             case 'by-day':         self::byDay($pdo, $q); break;
@@ -156,6 +157,48 @@ class ReportController {
         $byHour = [];
         for ($h = 0; $h < 24; $h++) $byHour[] = ['hour' => sprintf('%02d:00', $h), 'trips' => $byHourMap[$h]];
         echo json_encode(['type' => 'driver-hours', 'rows' => $rows, 'byHour' => $byHour, 'totals' => $tot]);
+    }
+
+    /** Relatório de multas com busca por período (from/to) e situação de ciência (status). */
+    private static function fines(PDO $pdo, array $q): void {
+        $conds = [];
+        $params = [];
+        if (!empty($q['from'])) { $conds[] = 'f.fine_date >= ?'; $params[] = $q['from'] . ' 00:00:00'; }
+        if (!empty($q['to']))   { $conds[] = 'f.fine_date <= ?'; $params[] = $q['to'] . ' 23:59:59'; }
+        $status = (string)($q['status'] ?? '');
+        if ($status === 'pending') $conds[] = 'f.acknowledged_at IS NULL';
+        elseif ($status === 'acknowledged') $conds[] = 'f.acknowledged_at IS NOT NULL';
+
+        $sql = "SELECT f.id, f.description, f.location, f.fine_date, f.amount, f.acknowledged_at, f.created_at,
+                       u.name AS driver, v.plate, v.model, cu.name AS created_by
+                  FROM fines f
+                  JOIN users u ON u.id = f.driver_id
+                  LEFT JOIN vehicles v ON v.id = f.vehicle_id
+                  LEFT JOIN users cu ON cu.id = f.created_by_id"
+             . ($conds ? ' WHERE ' . implode(' AND ', $conds) : '')
+             . " ORDER BY f.fine_date DESC, f.created_at DESC LIMIT 500";
+        $st = $pdo->prepare($sql);
+        $st->execute($params);
+        $rows = $st->fetchAll();
+
+        $totals = ['count' => count($rows), 'amount' => 0.0, 'pending' => 0, 'acknowledged' => 0];
+        $driverSet = [];
+        $byDriverMap = [];
+        foreach ($rows as $r) {
+            $amt = $r['amount'] !== null ? (float)$r['amount'] : 0.0;
+            $totals['amount'] += $amt;
+            if ($r['acknowledged_at'] === null) $totals['pending']++; else $totals['acknowledged']++;
+            $d = (string)$r['driver'];
+            $driverSet[$d] = true;
+            if (!isset($byDriverMap[$d])) $byDriverMap[$d] = ['driver' => $d, 'count' => 0, 'amount' => 0.0];
+            $byDriverMap[$d]['count']++;
+            $byDriverMap[$d]['amount'] += $amt;
+        }
+        $totals['drivers'] = count($driverSet);
+        $byDriver = array_values($byDriverMap);
+        usort($byDriver, fn($a, $b) => ($b['count'] <=> $a['count']) ?: ($b['amount'] <=> $a['amount']) ?: strcmp($a['driver'], $b['driver']));
+
+        echo json_encode(['type' => 'fines', 'rows' => $rows, 'totals' => $totals, 'byDriver' => $byDriver]);
     }
 
     private static function byVehicle(PDO $pdo, array $q): void {
