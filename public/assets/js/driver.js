@@ -364,11 +364,12 @@
       '<textarea id="notes" maxlength="1000" placeholder="Ex.: arranhão na porta direita"></textarea></div>';
 
     if (isReturn) {
-      const rd = trip.route_distance_km != null ? String(trip.route_distance_km) : '';
+      const rd = trip.route_distance_km != null ? String(trip.route_distance_km)
+        : (trip.route_total_km != null ? String(trip.route_total_km) : '');
       const dep = trip.departure_time ? String(trip.departure_time).slice(0, 5)
-        : (trip.route_departure_time ? String(trip.route_departure_time).slice(0, 5) : F.fmtTime(trip.started_at));
+        : (timePart(trip.route_planned_departure_at) || trip.route_departure_time || F.fmtTime(trip.started_at));
       const ret = trip.return_time ? String(trip.return_time).slice(0, 5)
-        : (trip.route_return_time ? String(trip.route_return_time).slice(0, 5) : '');
+        : (timePart(trip.route_planned_return_at) || trip.route_return_time || '');
       html += '<div class="route-data"><div class="rd-title">' + icon('route') + ' Dados da rota <span>(opcional)</span></div>' +
         '<div class="rd-grid">' +
           '<div class="drv-field"><label for="endRouteDistance">Quilometragem da rota / distância (km)</label><input type="number" id="endRouteDistance" step="0.1" min="0" inputmode="decimal" value="' + esc(rd) + '" placeholder="Ex.: 120,5"></div>' +
@@ -523,7 +524,7 @@
     const started = F.parseDate(trip.started_at);
     $('content').innerHTML = '<div class="drv-view">' + stepsHtml(2) +
       '<h2>Em rota</h2><p class="sub">Você está dirigindo este veículo. A localização é compartilhada com a equipe enquanto a rota estiver ativa.</p>' +
-      (trip.route_id ? '<div class="route-assigned"><div class="ra-head">' + icon('route') + ' Rota determinada</div><strong>' + esc(trip.route_title) + '</strong><div class="ra-path"><span>' + esc(trip.route_origin) + '</span>' + icon('arrow-right', 'ra-arrow') + '<span>' + esc(trip.route_destination) + '</span></div>' + (trip.route_path ? '<p><b>Percurso:</b> ' + esc(trip.route_path) + '</p>' : '') + routeTimesHtml(trip.route_departure_time, trip.route_return_time) + (trip.route_notes ? '<p>' + esc(trip.route_notes) + '</p>' : '') + '</div>' : '') +
+      (trip.route_id ? '<div class="route-assigned"><div class="ra-head">' + icon('route') + ' Rota determinada</div><strong>' + esc(trip.route_title) + '</strong><div class="ra-path"><span>' + esc(trip.route_origin) + '</span>' + icon('arrow-right', 'ra-arrow') + '<span>' + esc(trip.route_destination) + '</span></div>' + (trip.route_path ? '<p><b>Percurso:</b> ' + esc(trip.route_path) + '</p>' : '') + routeTotalHtml(trip.route_total_km) + routeTimesHtml(trip.route_planned_departure_at, trip.route_planned_return_at, trip.route_departure_time, trip.route_return_time) + (trip.route_notes ? '<p>' + esc(trip.route_notes) + '</p>' : '') + '</div>' : '') +
       '<div class="trip-card"><span class="trip-plate">' + esc(trip.plate) + '</span>' +
         '<div class="model">' + esc(trip.brand) + ' ' + esc(trip.model) + '</div>' +
         '<div><span class="tag">Em rota</span></div>' +
@@ -534,9 +535,9 @@
       '</div>' +
       '<div class="route-data"><div class="rd-title">' + icon('route') + ' Dados da rota <span>(opcional)</span></div>' +
         '<div class="rd-grid">' +
-          '<div class="drv-field"><label for="routeDistance">Quilometragem da rota / distância (km)</label><input type="number" id="routeDistance" step="0.1" min="0" inputmode="decimal" value="' + esc(trip.route_distance_km != null ? trip.route_distance_km : '') + '" placeholder="Ex.: 120,5"></div>' +
-          '<div class="drv-field"><label for="routeDeparture">Horário de saída</label><input type="time" id="routeDeparture" value="' + esc(trip.departure_time ? String(trip.departure_time).slice(0, 5) : (trip.route_departure_time ? String(trip.route_departure_time).slice(0, 5) : F.fmtTime(trip.started_at))) + '"></div>' +
-          '<div class="drv-field"><label for="routeReturn">Horário de retorno</label><input type="time" id="routeReturn" value="' + esc(trip.return_time ? String(trip.return_time).slice(0, 5) : (trip.route_return_time ? String(trip.route_return_time).slice(0, 5) : '')) + '"></div>' +
+          '<div class="drv-field"><label for="routeDistance">Quilometragem da rota / distância (km)</label><input type="number" id="routeDistance" step="0.1" min="0" inputmode="decimal" value="' + esc(trip.route_distance_km != null ? trip.route_distance_km : (trip.route_total_km != null ? trip.route_total_km : '')) + '" placeholder="Ex.: 120,5"></div>' +
+          '<div class="drv-field"><label for="routeDeparture">Horário de saída</label><input type="time" id="routeDeparture" value="' + esc(trip.departure_time ? String(trip.departure_time).slice(0, 5) : (timePart(trip.route_planned_departure_at) || trip.route_departure_time || F.fmtTime(trip.started_at))) + '"></div>' +
+          '<div class="drv-field"><label for="routeReturn">Horário de retorno</label><input type="time" id="routeReturn" value="' + esc(trip.return_time ? String(trip.return_time).slice(0, 5) : (timePart(trip.route_planned_return_at) || trip.route_return_time || '')) + '"></div>' +
         '</div>' +
         '<div class="field-hint">Opcional — usado nos relatórios de motoristas por horário e quilometragem.</div>' +
         '<button class="btn btn-secondary btn-block" id="saveRouteInfo" type="button">' + icon('check', 'i-sm') + ' Salvar dados da rota</button>' +
@@ -637,12 +638,22 @@
     box.innerHTML = parts.join('');
   }
 
-  function routeTimesHtml(dep, ret) {
-    if (!dep && !ret) return '';
+  function timePart(dt) {
+    const m = String(dt || '').match(/[ T](\d{2}:\d{2})/);
+    return m ? m[1] : '';
+  }
+  function routeTimesHtml(plannedDep, plannedRet, timeDep, timeRet) {
+    const depTxt = plannedDep ? F.fmtDateTime(plannedDep) : (timeDep || '');
+    const retTxt = plannedRet ? F.fmtDateTime(plannedRet) : (timeRet || '');
+    if (!depTxt && !retTxt) return '';
     let txt = '';
-    if (dep) txt += 'Saída prevista: <b>' + esc(dep) + '</b>';
-    if (ret) txt += (txt ? ' · ' : '') + 'Retorno previsto: <b>' + esc(ret) + '</b>';
+    if (depTxt) txt += 'Saída prevista: <b>' + esc(depTxt) + '</b>';
+    if (retTxt) txt += (txt ? ' · ' : '') + 'Retorno previsto: <b>' + esc(retTxt) + '</b>';
     return '<div class="ra-times">' + icon('clock') + ' ' + txt + '</div>';
+  }
+  function routeTotalHtml(km) {
+    if (km === null || km === undefined || km === '') return '';
+    return '<div class="ra-times">' + icon('gauge') + ' Percurso total: <b>' + esc(F.fmtKmExact(km)) + '</b></div>';
   }
 
   function routeCardHtml() {
@@ -653,7 +664,8 @@
       '<strong>' + esc(r.title) + '</strong>' +
       '<div class="ra-path"><span>' + esc(r.origin) + '</span>' + icon('arrow-right', 'ra-arrow') + '<span>' + esc(r.destination) + '</span></div>' +
       (r.route_path ? '<p><b>Percurso:</b> ' + esc(r.route_path) + '</p>' : '') +
-      routeTimesHtml(r.departure_time, r.return_time) +
+      routeTotalHtml(r.total_distance_km) +
+      routeTimesHtml(r.planned_departure_at, r.planned_return_at, r.departure_time, r.return_time) +
       (r.notes ? '<p>' + esc(r.notes) + '</p>' : '') +
       (list.length > 1 ? '<small>+ ' + (list.length - 1) + ' rota(s) determinada(s) em sequência</small>' : '') +
     '</div>';

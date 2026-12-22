@@ -57,7 +57,8 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 │   ├── 001_create_inspections.sql  # Tabela de inspeções para instalações antigas
 │   ├── 002_features.sql            # Ocorrências/mídias, multas e rotas (idempotente)
 │   ├── 003_trip_route_info.sql     # Distância da rota e horários de saída/retorno na viagem
-│   └── 004_routes_details.sql      # Percurso e horários previstos na rota determinada
+│   ├── 004_routes_details.sql      # Percurso e horários previstos na rota determinada
+│   └── 005_routes_schedule.sql     # Percurso total (km) e data/hora previstas na rota
 ├── schema.sql                  # Esquema completo (inclui inspections e índices)
 ├── dev-router.php              # Roteador para o servidor embutido do PHP
 ├── setup-wsl.sh / start-wsl.sh # Instalação/execução local em Ubuntu/WSL
@@ -93,11 +94,12 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
   das localizações recentes), motorista com o carro parado, motoristas sem carro e carros sem
   motorista (disponíveis), com nomes/placas.
 - **Rotas determinadas pelo administrativo**: aba **Rotas** → “Nova rota” vincula a rota a um
-  motorista ativo (título, origem, destino e, **opcionalmente**, **Percurso**, **Horário de saída** e
-  **Horário de retorno previstos**). O motorista vê a rota na área dele com percurso e horários
-  previstos; ao fazer check-in a rota pendente mais antiga é vinculada à viagem automaticamente,
-  aparecendo em rota (e sugerindo os horários previstos nos campos opcionais da viagem), e é concluída
-  no checklist de retorno (ou devolvida se a saída for reprovada).
+  motorista ativo (título, origem, destino e, **opcionalmente**, **Percurso** (trajeto),
+  **Percurso Total (Km)**, **Dia e horário de saída** e **Data e horário de retorno**). O motorista vê
+  a rota na área dele com percurso, percurso total e data/hora previstas; ao fazer check-in a rota
+  pendente mais antiga é vinculada à viagem automaticamente, aparecendo em rota (sugerindo a
+  quilometragem total e os horários previstos nos campos opcionais da viagem), e é concluída no
+  checklist de retorno (ou devolvida se a saída for reprovada).
 - **Dados da rota em “Em rota” (opcionais)**: o motorista informa a **quilometragem da rota / distância
   (km)** e os **horários de saída e retorno** (HH:MM) na tela “Em rota” (botão “Salvar dados da rota”)
   e também no checklist de retorno. O horário de saída já vem sugerido com o início da viagem e pode
@@ -145,7 +147,7 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 | PATCH | `/occurrences/{id}/resolve` | ADMIN, REVIEWER | Marca ocorrência como resolvida |
 | GET/POST | `/fines` | DRIVER, ADMIN / ADMIN | Motorista lista as próprias multas; admin lista/registra (`driver_id`, `date`, `time`, `location`, `description`, `amount?`) |
 | PATCH | `/fines/{id}/acknowledge` | DRIVER | Motorista confirma ciência da multa |
-| GET/POST | `/routes` | ADMIN, REVIEWER / ADMIN | Lista rotas; cria rota determinada (`driver_id`, `title`, `origin`, `destination`; opcionais: `routePath`, `departureTime`, `returnTime`, `notes`) |
+| GET/POST | `/routes` | ADMIN, REVIEWER / ADMIN | Lista rotas; cria rota determinada (`driver_id`, `title`, `origin`, `destination`; opcionais: `routePath`, `totalDistanceKm`, `plannedDepartureAt`, `plannedReturnAt` (data/hora), `notes`) |
 | GET | `/routes/my` | DRIVER | Rotas determinadas pendentes do motorista |
 | PATCH | `/routes/{id}/cancel` | ADMIN | Cancela rota ainda não iniciada |
 | GET | `/dashboard/overview` | ADMIN, REVIEWER | Panorama: em movimento, parado com carro, sem carro, carros sem motorista |
@@ -230,12 +232,15 @@ mysql -u fleet_app -p fleet < migrations/001_create_inspections.sql
 mysql -u fleet_app -p fleet < migrations/002_features.sql
 mysql -u fleet_app -p fleet < migrations/003_trip_route_info.sql
 mysql -u fleet_app -p fleet < migrations/004_routes_details.sql
+mysql -u fleet_app -p fleet < migrations/005_routes_schedule.sql
 ```
 
-As quatro migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
+As cinco migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
 tabelas `occurrences`, `occurrence_media`, `fines` e `routes`; a `003` adiciona em `trips` as colunas
 opcionais `route_distance_km`, `departure_time` e `return_time`; a `004` adiciona em `routes` as colunas
-opcionais `route_path`, `departure_time` e `return_time` (percurso e horários previstos). Publique PHP, HTML e a pasta `assets`
+opcionais `route_path`, `departure_time` e `return_time`; a `005` adiciona em `routes`
+`total_distance_km`, `planned_departure_at` e `planned_return_at` (percurso total em km e data/hora
+previstas de saída e retorno). Publique PHP, HTML e a pasta `assets`
 juntos, garanta que `public/uploads` seja gravável pelo Apache (ex.: `chown www-data` / `chmod 775`)
 e atualize a página que estiver aberta. Em instalações Docker, o `deploy/install-vps.sh` já ajusta a
 permissão e o `deploy/Dockerfile` eleva os limites de upload (`deploy/uploads.ini`). Os índices

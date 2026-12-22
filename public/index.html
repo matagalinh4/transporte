@@ -7,8 +7,8 @@
 <title>Controle de Frota</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230c8a92'/%3E%3Cpath d='M14 40h5V22H11v18h3Zm4 0h10V22H18v18Zm22 0h4a2 2 0 0 0 2-2v-5l-6-6h-7v13h3m-1 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm10 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script>try{if(localStorage.getItem('fleet_theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
-<link rel="stylesheet" href="/assets/css/base.css?v=2.2.1">
-<link rel="stylesheet" href="/assets/css/admin.css?v=2.2.1">
+<link rel="stylesheet" href="/assets/css/base.css?v=2.2.2">
+<link rel="stylesheet" href="/assets/css/admin.css?v=2.2.2">
 </head>
 <body class="admin">
 
@@ -485,9 +485,13 @@
           <label for="rtPath">Percurso (opcional)</label>
           <textarea id="rtPath" maxlength="500" placeholder="Ex.: Galpão → BR-101 → Centro → Zona Sul → retorno pela BA-001"></textarea>
         </div>
+        <div class="field">
+          <label for="rtTotalKm">Percurso total (Km) — opcional</label>
+          <input id="rtTotalKm" type="number" step="0.1" min="0" inputmode="decimal" placeholder="Ex.: 180,5">
+        </div>
         <div class="form-grid">
-          <div class="field"><label for="rtDeparture">Horário de saída (opcional)</label><input id="rtDeparture" type="time"></div>
-          <div class="field"><label for="rtReturn">Horário de retorno (opcional)</label><input id="rtReturn" type="time"></div>
+          <div class="field"><label for="rtDepartureAt">Dia e horário de saída (opcional)</label><input id="rtDepartureAt" type="datetime-local"></div>
+          <div class="field"><label for="rtReturnAt">Data e horário de retorno (opcional)</label><input id="rtReturnAt" type="datetime-local"></div>
         </div>
         <div class="field">
           <label for="rtNotes">Observações (opcional)</label>
@@ -556,7 +560,7 @@
 
   <div id="toastRoot" class="toast-container" aria-live="polite"></div>
 
-  <script src="/assets/js/core.js?v=2.2.1"></script>
-  <script src="/assets/js/admin.js?v=2.2.1"></script>
+  <script src="/assets/js/core.js?v=2.2.2"></script>
+  <script src="/assets/js/admin.js?v=2.2.2"></script>
 </body>
 </html>

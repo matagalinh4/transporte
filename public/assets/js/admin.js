@@ -998,8 +998,9 @@
         '<div class="route-meta">' +
           '<span>' + icon('user') + ' Motorista: <b>' + esc(r.driver_name) + '</b></span>' +
           (r.plate ? '<span>' + icon('truck') + ' Veículo: <b>' + esc(r.plate) + '</b></span>' : '') +
-          (r.departure_time ? '<span>' + icon('clock') + ' Saída prevista: <b>' + esc(r.departure_time) + '</b></span>' : '') +
-          (r.return_time ? '<span>' + icon('clock') + ' Retorno previsto: <b>' + esc(r.return_time) + '</b></span>' : '') +
+          (r.total_distance_km != null ? '<span>' + icon('gauge') + ' Percurso total: <b>' + esc(F.fmtKmExact(r.total_distance_km)) + '</b></span>' : '') +
+          ((r.planned_departure_at || r.departure_time) ? '<span>' + icon('clock') + ' Saída prevista: <b>' + esc(r.planned_departure_at ? F.fmtDateTime(r.planned_departure_at) : r.departure_time) + '</b></span>' : '') +
+          ((r.planned_return_at || r.return_time) ? '<span>' + icon('clock') + ' Retorno previsto: <b>' + esc(r.planned_return_at ? F.fmtDateTime(r.planned_return_at) : r.return_time) + '</b></span>' : '') +
           '<span>' + icon('calendar') + ' Determinada em ' + esc(F.fmtDateTime(r.created_at)) + '</span>' +
           (r.started_at ? '<span>' + icon('clock') + ' Iniciada em ' + esc(F.fmtDateTime(r.started_at)) + '</span>' : '') +
           (r.completed_at ? '<span>' + icon('check-circle') + ' Concluída em ' + esc(F.fmtDateTime(r.completed_at)) + '</span>' : '') +
@@ -1017,8 +1018,9 @@
     $('rtOrigin').value = '';
     $('rtDestination').value = '';
     $('rtPath').value = '';
-    $('rtDeparture').value = '';
-    $('rtReturn').value = '';
+    $('rtTotalKm').value = '';
+    $('rtDepartureAt').value = '';
+    $('rtReturnAt').value = '';
     $('rtNotes').value = '';
     $('rtDriver').innerHTML = '<option value="">Carregando motoristas…</option>';
     F.openOverlay($('routeModal'));
@@ -1038,18 +1040,31 @@
     hideAlert(msg);
     const driverId = $('rtDriver').value;
     const title = $('rtTitle').value.trim(), origin = $('rtOrigin').value.trim(), destination = $('rtDestination').value.trim();
-    const routePath = $('rtPath').value.trim(), departureTime = $('rtDeparture').value || null, returnTime = $('rtReturn').value || null;
+    const routePath = $('rtPath').value.trim();
+    const totalKmRaw = ($('rtTotalKm').value || '').trim();
+    const plannedDepartureAt = $('rtDepartureAt').value || null;
+    const plannedReturnAt = $('rtReturnAt').value || null;
     const notes = $('rtNotes').value.trim();
     if (!driverId) { showAlert(msg, 'Selecione o motorista que receberá a rota.'); return; }
     if (title.length < 2) { showAlert(msg, 'Informe um título para a rota.'); return; }
     if (origin.length < 2) { showAlert(msg, 'Informe a origem da rota.'); return; }
     if (destination.length < 2) { showAlert(msg, 'Informe o destino da rota.'); return; }
+    let totalDistanceKm = null;
+    if (totalKmRaw !== '') {
+      const n = Number(totalKmRaw.replace(',', '.'));
+      if (!isFinite(n) || n < 0 || n > 100000) { showAlert(msg, 'Percurso total inválido (use um valor entre 0 e 100.000 km).'); return; }
+      totalDistanceKm = Math.round(n * 100) / 100;
+    }
+    if (plannedDepartureAt && plannedReturnAt && plannedReturnAt < plannedDepartureAt) {
+      showAlert(msg, 'A data/hora de retorno não pode ser anterior à data/hora de saída.'); return;
+    }
     setLoading($('rtSave'), true);
     const r = await api('/routes', {
       method: 'POST',
       body: {
         driver_id: driverId, title, origin, destination,
-        routePath: routePath || null, departureTime, returnTime,
+        routePath: routePath || null, totalDistanceKm,
+        plannedDepartureAt, plannedReturnAt,
         notes: notes || null
       }
     });

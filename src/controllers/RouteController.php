@@ -4,6 +4,22 @@
  * Ao fazer check-in o motorista assume a rota determinada mais antiga ainda pendente.
  */
 class RouteController {
+    /**
+     * Normaliza data/hora opcional aceitando "YYYY-MM-DDTHH:MM" (input datetime-local),
+     * "YYYY-MM-DD HH:MM" ou com segundos. Retorna null quando vazio.
+     *
+     * @return array{ok: bool, value: ?string}
+     */
+    private static function normalizeDateTime(mixed $value): array {
+        if ($value === null || $value === '') return ['ok' => true, 'value' => null];
+        if (!is_string($value)) return ['ok' => false, 'value' => null];
+        $v = trim($value);
+        if ($v === '') return ['ok' => true, 'value' => null];
+        if (!preg_match('/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2})?$/', $v, $m)) return ['ok' => false, 'value' => null];
+        if (!Validate::dateYmd($m[1]) || !Validate::timeHm($m[2])) return ['ok' => false, 'value' => null];
+        return ['ok' => true, 'value' => $m[1] . ' ' . $m[2] . ':00'];
+    }
+
     public static function create(array $b): void {
         $u = Auth::requireRole('ADMIN');
         $title = trim((string)($b['title'] ?? ''));
@@ -14,6 +30,21 @@ class RouteController {
         $departureTime = isset($b['departureTime']) && $b['departureTime'] !== '' && $b['departureTime'] !== null ? (string)$b['departureTime'] : null;
         $returnTime = isset($b['returnTime']) && $b['returnTime'] !== '' && $b['returnTime'] !== null ? (string)$b['returnTime'] : null;
         $driverId = trim((string)($b['driver_id'] ?? ''));
+
+        $totalDistanceKm = null;
+        if (isset($b['totalDistanceKm']) && $b['totalDistanceKm'] !== '' && $b['totalDistanceKm'] !== null) {
+            if (!is_numeric($b['totalDistanceKm']) || (float)$b['totalDistanceKm'] < 0 || (float)$b['totalDistanceKm'] > 100000) {
+                http_response_code(422); echo json_encode(['error' => 'Percurso total inválido (use um valor entre 0 e 100.000 km)']); return;
+            }
+            $totalDistanceKm = round((float)$b['totalDistanceKm'], 2);
+        }
+        $plannedDep = self::normalizeDateTime($b['plannedDepartureAt'] ?? null);
+        if (!$plannedDep['ok']) { http_response_code(422); echo json_encode(['error' => 'Data/hora de saída inválida']); return; }
+        $plannedRet = self::normalizeDateTime($b['plannedReturnAt'] ?? null);
+        if (!$plannedRet['ok']) { http_response_code(422); echo json_encode(['error' => 'Data/hora de retorno inválida']); return; }
+        if ($plannedDep['value'] !== null && $plannedRet['value'] !== null && $plannedRet['value'] < $plannedDep['value']) {
+            http_response_code(422); echo json_encode(['error' => 'Data/hora de retorno não pode ser anterior à data/hora de saída']); return;
+        }
 
         if (!Validate::text($title, 2, 120)) { http_response_code(422); echo json_encode(['error' => 'Informe um título para a rota (2 a 120 caracteres)']); return; }
         if (!Validate::text($origin, 2, 160)) { http_response_code(422); echo json_encode(['error' => 'Informe a origem (2 a 160 caracteres)']); return; }
@@ -33,9 +64,13 @@ class RouteController {
 
         $id = Database::uuid();
         $pdo->prepare(
-            'INSERT INTO routes (id, title, origin, destination, notes, route_path, departure_time, return_time, driver_id, assigned_by_id, status)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?)'
-        )->execute([$id, $title, $origin, $destination, $notes, $routePath, $departureTime, $returnTime, $driverId, $u['sub'], 'ASSIGNED']);
+            'INSERT INTO routes (id, title, origin, destination, notes, route_path, total_distance_km, planned_departure_at, planned_return_at, departure_time, return_time, driver_id, assigned_by_id, status)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+        )->execute([
+            $id, $title, $origin, $destination, $notes, $routePath,
+            $totalDistanceKm, $plannedDep['value'], $plannedRet['value'],
+            $departureTime, $returnTime, $driverId, $u['sub'], 'ASSIGNED',
+        ]);
         http_response_code(201);
         echo json_encode(['id' => $id, 'status' => 'ASSIGNED']);
     }
@@ -45,6 +80,9 @@ class RouteController {
         $pdo = Database::pdo();
         $rows = $pdo->query(
             "SELECT r.id, r.title, r.origin, r.destination, r.notes, r.route_path,
+                    r.total_distance_km,
+                    DATE_FORMAT(r.planned_departure_at, '%Y-%m-%d %H:%i') AS planned_departure_at,
+                    DATE_FORMAT(r.planned_return_at, '%Y-%m-%d %H:%i') AS planned_return_at,
                     TIME_FORMAT(r.departure_time, '%H:%i') AS departure_time,
                     TIME_FORMAT(r.return_time, '%H:%i') AS return_time,
                     r.status, r.created_at, r.started_at, r.completed_at,
@@ -64,6 +102,9 @@ class RouteController {
         $pdo = Database::pdo();
         $st = $pdo->prepare(
             "SELECT r.id, r.title, r.origin, r.destination, r.notes, r.route_path,
+                    r.total_distance_km,
+                    DATE_FORMAT(r.planned_departure_at, '%Y-%m-%d %H:%i') AS planned_departure_at,
+                    DATE_FORMAT(r.planned_return_at, '%Y-%m-%d %H:%i') AS planned_return_at,
                     TIME_FORMAT(r.departure_time, '%H:%i') AS departure_time,
                     TIME_FORMAT(r.return_time, '%H:%i') AS return_time,
                     r.status, r.created_at,

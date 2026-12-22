@@ -65,6 +65,9 @@ class TripController {
                     r.id AS route_id, r.title AS route_title, r.origin AS route_origin,
                     r.destination AS route_destination, r.notes AS route_notes,
                     r.route_path AS route_path,
+                    r.total_distance_km AS route_total_km,
+                    DATE_FORMAT(r.planned_departure_at, '%Y-%m-%d %H:%i') AS route_planned_departure_at,
+                    DATE_FORMAT(r.planned_return_at, '%Y-%m-%d %H:%i') AS route_planned_return_at,
                     TIME_FORMAT(r.departure_time, '%H:%i') AS route_departure_time,
                     TIME_FORMAT(r.return_time, '%H:%i') AS route_return_time
                FROM trips t
