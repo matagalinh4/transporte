@@ -998,11 +998,14 @@
         '<div class="route-meta">' +
           '<span>' + icon('user') + ' Motorista: <b>' + esc(r.driver_name) + '</b></span>' +
           (r.plate ? '<span>' + icon('truck') + ' Veículo: <b>' + esc(r.plate) + '</b></span>' : '') +
+          (r.departure_time ? '<span>' + icon('clock') + ' Saída prevista: <b>' + esc(r.departure_time) + '</b></span>' : '') +
+          (r.return_time ? '<span>' + icon('clock') + ' Retorno previsto: <b>' + esc(r.return_time) + '</b></span>' : '') +
           '<span>' + icon('calendar') + ' Determinada em ' + esc(F.fmtDateTime(r.created_at)) + '</span>' +
           (r.started_at ? '<span>' + icon('clock') + ' Iniciada em ' + esc(F.fmtDateTime(r.started_at)) + '</span>' : '') +
           (r.completed_at ? '<span>' + icon('check-circle') + ' Concluída em ' + esc(F.fmtDateTime(r.completed_at)) + '</span>' : '') +
         '</div>' +
-        (r.notes ? '<div class="route-notes">' + esc(r.notes) + '</div>' : '') +
+        (r.route_path ? '<div class="route-notes"><b>Percurso:</b> ' + esc(r.route_path) + '</div>' : '') +
+        (r.notes ? '<div class="route-notes"><b>Observações:</b> ' + esc(r.notes) + '</div>' : '') +
       '</div>' + (side ? '<div class="route-side">' + side + '</div>' : '') + '</article>';
     }).join('') + '</div>';
   }
@@ -1013,6 +1016,9 @@
     $('rtTitle').value = '';
     $('rtOrigin').value = '';
     $('rtDestination').value = '';
+    $('rtPath').value = '';
+    $('rtDeparture').value = '';
+    $('rtReturn').value = '';
     $('rtNotes').value = '';
     $('rtDriver').innerHTML = '<option value="">Carregando motoristas…</option>';
     F.openOverlay($('routeModal'));
@@ -1031,13 +1037,22 @@
     const msg = $('rtMsg');
     hideAlert(msg);
     const driverId = $('rtDriver').value;
-    const title = $('rtTitle').value.trim(), origin = $('rtOrigin').value.trim(), destination = $('rtDestination').value.trim(), notes = $('rtNotes').value.trim();
+    const title = $('rtTitle').value.trim(), origin = $('rtOrigin').value.trim(), destination = $('rtDestination').value.trim();
+    const routePath = $('rtPath').value.trim(), departureTime = $('rtDeparture').value || null, returnTime = $('rtReturn').value || null;
+    const notes = $('rtNotes').value.trim();
     if (!driverId) { showAlert(msg, 'Selecione o motorista que receberá a rota.'); return; }
     if (title.length < 2) { showAlert(msg, 'Informe um título para a rota.'); return; }
     if (origin.length < 2) { showAlert(msg, 'Informe a origem da rota.'); return; }
     if (destination.length < 2) { showAlert(msg, 'Informe o destino da rota.'); return; }
     setLoading($('rtSave'), true);
-    const r = await api('/routes', { method: 'POST', body: { driver_id: driverId, title, origin, destination, notes: notes || null } });
+    const r = await api('/routes', {
+      method: 'POST',
+      body: {
+        driver_id: driverId, title, origin, destination,
+        routePath: routePath || null, departureTime, returnTime,
+        notes: notes || null
+      }
+    });
     setLoading($('rtSave'), false);
     if (r.status === 401) return;
     if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao determinar rota.'); return; }

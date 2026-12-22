@@ -10,12 +10,18 @@ class RouteController {
         $origin = trim((string)($b['origin'] ?? ''));
         $destination = trim((string)($b['destination'] ?? ''));
         $notes = isset($b['notes']) && trim((string)$b['notes']) !== '' ? trim((string)$b['notes']) : null;
+        $routePath = isset($b['routePath']) && trim((string)$b['routePath']) !== '' ? trim((string)$b['routePath']) : null;
+        $departureTime = isset($b['departureTime']) && $b['departureTime'] !== '' && $b['departureTime'] !== null ? (string)$b['departureTime'] : null;
+        $returnTime = isset($b['returnTime']) && $b['returnTime'] !== '' && $b['returnTime'] !== null ? (string)$b['returnTime'] : null;
         $driverId = trim((string)($b['driver_id'] ?? ''));
 
         if (!Validate::text($title, 2, 120)) { http_response_code(422); echo json_encode(['error' => 'Informe um título para a rota (2 a 120 caracteres)']); return; }
         if (!Validate::text($origin, 2, 160)) { http_response_code(422); echo json_encode(['error' => 'Informe a origem (2 a 160 caracteres)']); return; }
         if (!Validate::text($destination, 2, 160)) { http_response_code(422); echo json_encode(['error' => 'Informe o destino (2 a 160 caracteres)']); return; }
         if ($notes !== null && !Validate::text($notes, 1, 500)) { http_response_code(422); echo json_encode(['error' => 'Observações muito longas (máximo 500 caracteres)']); return; }
+        if ($routePath !== null && !Validate::text($routePath, 1, 500)) { http_response_code(422); echo json_encode(['error' => 'Percurso muito longo (máximo 500 caracteres)']); return; }
+        if ($departureTime !== null && !Validate::timeHm($departureTime)) { http_response_code(422); echo json_encode(['error' => 'Horário de saída inválido (use HH:MM)']); return; }
+        if ($returnTime !== null && !Validate::timeHm($returnTime)) { http_response_code(422); echo json_encode(['error' => 'Horário de retorno inválido (use HH:MM)']); return; }
         if ($driverId === '') { http_response_code(422); echo json_encode(['error' => 'Selecione o motorista']); return; }
 
         $pdo = Database::pdo();
@@ -27,9 +33,9 @@ class RouteController {
 
         $id = Database::uuid();
         $pdo->prepare(
-            'INSERT INTO routes (id, title, origin, destination, notes, driver_id, assigned_by_id, status)
-             VALUES (?,?,?,?,?,?,?,?)'
-        )->execute([$id, $title, $origin, $destination, $notes, $driverId, $u['sub'], 'ASSIGNED']);
+            'INSERT INTO routes (id, title, origin, destination, notes, route_path, departure_time, return_time, driver_id, assigned_by_id, status)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?)'
+        )->execute([$id, $title, $origin, $destination, $notes, $routePath, $departureTime, $returnTime, $driverId, $u['sub'], 'ASSIGNED']);
         http_response_code(201);
         echo json_encode(['id' => $id, 'status' => 'ASSIGNED']);
     }
@@ -38,7 +44,10 @@ class RouteController {
         Auth::requireRole('ADMIN', 'REVIEWER');
         $pdo = Database::pdo();
         $rows = $pdo->query(
-            "SELECT r.id, r.title, r.origin, r.destination, r.notes, r.status, r.created_at, r.started_at, r.completed_at,
+            "SELECT r.id, r.title, r.origin, r.destination, r.notes, r.route_path,
+                    TIME_FORMAT(r.departure_time, '%H:%i') AS departure_time,
+                    TIME_FORMAT(r.return_time, '%H:%i') AS return_time,
+                    r.status, r.created_at, r.started_at, r.completed_at,
                     r.driver_id, u.name AS driver_name,
                     r.vehicle_id, v.plate, v.brand, v.model, r.trip_id
                FROM routes r
@@ -54,7 +63,10 @@ class RouteController {
         $u = Auth::requireRole('DRIVER');
         $pdo = Database::pdo();
         $st = $pdo->prepare(
-            "SELECT r.id, r.title, r.origin, r.destination, r.notes, r.status, r.created_at,
+            "SELECT r.id, r.title, r.origin, r.destination, r.notes, r.route_path,
+                    TIME_FORMAT(r.departure_time, '%H:%i') AS departure_time,
+                    TIME_FORMAT(r.return_time, '%H:%i') AS return_time,
+                    r.status, r.created_at,
                     v.plate, v.brand, v.model
                FROM routes r
                LEFT JOIN vehicles v ON v.id = r.vehicle_id

@@ -63,7 +63,10 @@ class TripController {
                     TIME_FORMAT(t.return_time, '%H:%i') AS return_time,
                     v.plate, v.brand, v.model, v.current_odometer,
                     r.id AS route_id, r.title AS route_title, r.origin AS route_origin,
-                    r.destination AS route_destination, r.notes AS route_notes
+                    r.destination AS route_destination, r.notes AS route_notes,
+                    r.route_path AS route_path,
+                    TIME_FORMAT(r.departure_time, '%H:%i') AS route_departure_time,
+                    TIME_FORMAT(r.return_time, '%H:%i') AS route_return_time
                FROM trips t
                JOIN vehicles v ON v.id = t.vehicle_id
                LEFT JOIN routes r ON r.trip_id = t.id
