@@ -504,20 +504,19 @@
   /* ======================================================================
      USUÁRIOS (motoristas / revisores)
      ====================================================================== */
-  function openUserModal(roleVal) {
+  function openUserModal(roleVal, mode) {
     state.userRole = roleVal;
     $('umTitle').textContent = roleVal === 'DRIVER' ? 'Motoristas' : 'Revisores';
     $('umSub').textContent = roleVal === 'DRIVER' ? 'Cadastre ou edite motoristas da equipe.' : 'Cadastre ou edite revisores da equipe.';
     $('umLicenseWrap').classList.toggle('hidden', roleVal !== 'DRIVER');
     $('umPick').innerHTML = '<option value="">— selecione —</option>';
-    setUserMode('new');
+    setUserMode(mode === 'edit' ? 'edit' : 'new');
     F.openOverlay($('userModal'));
   }
   function closeUserModal() { F.closeOverlay($('userModal')); }
   function clearUserForm() {
     $('umName').value = ''; $('umEmail').value = ''; $('umPass').value = '';
     $('umPhone').value = ''; $('umLicense').value = ''; $('umLicenseExpiry').value = '';
-    $('umEmail').disabled = false;
   }
   function setUserMode(m) {
     state.userMode = m; state.editUserId = null; state.userCache = {};
@@ -1614,6 +1613,8 @@
 
     // motoristas
     $('refreshDriversBtn').addEventListener('click', () => loadDrivers());
+    $('newDriverPageBtn').addEventListener('click', () => openUserModal('DRIVER', 'new'));
+    $('editDriverPageBtn').addEventListener('click', () => openUserModal('DRIVER', 'edit'));
     $('drivers').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-driver-action]');
       if (!btn) return;

@@ -161,7 +161,9 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
   tipografia do sistema, ícones SVG inline, sombras e transições suaves.
 - **Painel**: login em tela dividida; shell com sidebar fixa no desktop e menu off-canvas no celular;
   cartões de estatística clicáveis que filtram a frota; busca sem acento; cartões de veículo com
-  medidor de revisão, histórico e link da última localização no mapa; tabela de motoristas; fila de
+  medidor de revisão, histórico e link da última localização no mapa; tabela de motoristas com botões
+  **“Novo cadastro”** e **“Editar existente”** (abrem o mesmo modal de usuário já no modo
+  correspondente); fila de
   inspeção com modal de check-up e barra de progresso; relatórios com gráficos de barras, impressão
   dedicada e exportação CSV (`;` + BOM para Excel pt-BR).
 - **Motorista**: layout mobile-first com indicador de etapas, lista de veículos, confirmação de
