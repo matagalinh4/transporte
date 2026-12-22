@@ -524,7 +524,7 @@
     const started = F.parseDate(trip.started_at);
     $('content').innerHTML = '<div class="drv-view">' + stepsHtml(2) +
       '<h2>Em rota</h2><p class="sub">Você está dirigindo este veículo. A localização é compartilhada com a equipe enquanto a rota estiver ativa.</p>' +
-      (trip.route_id ? '<div class="route-assigned"><div class="ra-head">' + icon('route') + ' Rota determinada</div><strong>' + esc(trip.route_title) + '</strong><div class="ra-path"><span>' + esc(trip.route_origin) + '</span>' + icon('arrow-right', 'ra-arrow') + '<span>' + esc(trip.route_destination) + '</span></div>' + (trip.route_path ? '<p><b>Percurso:</b> ' + esc(trip.route_path) + '</p>' : '') + routeTotalHtml(trip.route_total_km) + routeTimesHtml(trip.route_planned_departure_at, trip.route_planned_return_at, trip.route_departure_time, trip.route_return_time) + (trip.route_notes ? '<p>' + esc(trip.route_notes) + '</p>' : '') + '</div>' : '') +
+      (trip.route_id ? '<div class="route-assigned"><div class="ra-head">' + icon('route') + ' Rota determinada</div><strong>' + esc(trip.route_title) + '</strong><div class="ra-path"><span>' + esc(trip.route_origin) + '</span>' + icon('arrow-right', 'ra-arrow') + '<span>' + esc(trip.route_destination) + '</span></div>' + routeTotalHtml(trip.route_total_km) + routeTimesHtml(trip.route_planned_departure_at, trip.route_planned_return_at, trip.route_departure_time, trip.route_return_time) + (trip.route_notes ? '<p>' + esc(trip.route_notes) + '</p>' : '') + '</div>' : '') +
       '<div class="trip-card"><span class="trip-plate">' + esc(trip.plate) + '</span>' +
         '<div class="model">' + esc(trip.brand) + ' ' + esc(trip.model) + '</div>' +
         '<div><span class="tag">Em rota</span></div>' +
@@ -663,7 +663,6 @@
     return '<div class="route-assigned"><div class="ra-head">' + icon('route') + ' Rota determinada pelo administrativo</div>' +
       '<strong>' + esc(r.title) + '</strong>' +
       '<div class="ra-path"><span>' + esc(r.origin) + '</span>' + icon('arrow-right', 'ra-arrow') + '<span>' + esc(r.destination) + '</span></div>' +
-      (r.route_path ? '<p><b>Percurso:</b> ' + esc(r.route_path) + '</p>' : '') +
       routeTotalHtml(r.total_distance_km) +
       routeTimesHtml(r.planned_departure_at, r.planned_return_at, r.departure_time, r.return_time) +
       (r.notes ? '<p>' + esc(r.notes) + '</p>' : '') +

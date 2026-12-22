@@ -94,9 +94,9 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
   das localizações recentes), motorista com o carro parado, motoristas sem carro e carros sem
   motorista (disponíveis), com nomes/placas.
 - **Rotas determinadas pelo administrativo**: aba **Rotas** → “Nova rota” vincula a rota a um
-  motorista ativo (título, origem, destino e, **opcionalmente**, **Percurso** (trajeto),
-  **Percurso Total (Km)**, **Dia e horário de saída** e **Data e horário de retorno**). O motorista vê
-  a rota na área dele com percurso, percurso total e data/hora previstas; ao fazer check-in a rota
+  motorista ativo (título, origem, destino e, **opcionalmente**, **Percurso Total (Km)**,
+  **Dia e horário de saída** e **Data e horário de retorno**). O motorista vê a rota na área dele com
+  percurso total e data/hora previstas; ao fazer check-in a rota
   pendente mais antiga é vinculada à viagem automaticamente, aparecendo em rota (sugerindo a
   quilometragem total e os horários previstos nos campos opcionais da viagem), e é concluída no
   checklist de retorno (ou devolvida se a saída for reprovada).
@@ -147,7 +147,7 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 | PATCH | `/occurrences/{id}/resolve` | ADMIN, REVIEWER | Marca ocorrência como resolvida |
 | GET/POST | `/fines` | DRIVER, ADMIN / ADMIN | Motorista lista as próprias multas; admin lista/registra (`driver_id`, `date`, `time`, `location`, `description`, `amount?`) |
 | PATCH | `/fines/{id}/acknowledge` | DRIVER | Motorista confirma ciência da multa |
-| GET/POST | `/routes` | ADMIN, REVIEWER / ADMIN | Lista rotas; cria rota determinada (`driver_id`, `title`, `origin`, `destination`; opcionais: `routePath`, `totalDistanceKm`, `plannedDepartureAt`, `plannedReturnAt` (data/hora), `notes`) |
+| GET/POST | `/routes` | ADMIN, REVIEWER / ADMIN | Lista rotas; cria rota determinada (`driver_id`, `title`, `origin`, `destination`; opcionais: `totalDistanceKm`, `plannedDepartureAt`, `plannedReturnAt` (data/hora), `notes`) |
 | GET | `/routes/my` | DRIVER | Rotas determinadas pendentes do motorista |
 | PATCH | `/routes/{id}/cancel` | ADMIN | Cancela rota ainda não iniciada |
 | GET | `/dashboard/overview` | ADMIN, REVIEWER | Panorama: em movimento, parado com carro, sem carro, carros sem motorista |

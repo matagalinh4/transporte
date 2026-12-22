@@ -1005,7 +1005,6 @@
           (r.started_at ? '<span>' + icon('clock') + ' Iniciada em ' + esc(F.fmtDateTime(r.started_at)) + '</span>' : '') +
           (r.completed_at ? '<span>' + icon('check-circle') + ' Concluída em ' + esc(F.fmtDateTime(r.completed_at)) + '</span>' : '') +
         '</div>' +
-        (r.route_path ? '<div class="route-notes"><b>Percurso:</b> ' + esc(r.route_path) + '</div>' : '') +
         (r.notes ? '<div class="route-notes"><b>Observações:</b> ' + esc(r.notes) + '</div>' : '') +
       '</div>' + (side ? '<div class="route-side">' + side + '</div>' : '') + '</article>';
     }).join('') + '</div>';
@@ -1017,7 +1016,6 @@
     $('rtTitle').value = '';
     $('rtOrigin').value = '';
     $('rtDestination').value = '';
-    $('rtPath').value = '';
     $('rtTotalKm').value = '';
     $('rtDepartureAt').value = '';
     $('rtReturnAt').value = '';
@@ -1040,7 +1038,6 @@
     hideAlert(msg);
     const driverId = $('rtDriver').value;
     const title = $('rtTitle').value.trim(), origin = $('rtOrigin').value.trim(), destination = $('rtDestination').value.trim();
-    const routePath = $('rtPath').value.trim();
     const totalKmRaw = ($('rtTotalKm').value || '').trim();
     const plannedDepartureAt = $('rtDepartureAt').value || null;
     const plannedReturnAt = $('rtReturnAt').value || null;
@@ -1063,7 +1060,7 @@
       method: 'POST',
       body: {
         driver_id: driverId, title, origin, destination,
-        routePath: routePath || null, totalDistanceKm,
+        totalDistanceKm,
         plannedDepartureAt, plannedReturnAt,
         notes: notes || null
       }
