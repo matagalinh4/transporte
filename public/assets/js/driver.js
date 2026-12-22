@@ -623,6 +623,14 @@
       parts.push('<div class="drv-alert warning">' + icon('clock') +
         '<div><strong>' + esc(cnh.label) + '</strong><span>Vencimento da CNH em ' + esc(F.fmtDate(cnh.date)) + '. Programe a renovação.</span></div></div>');
     }
+    const ACT_LABELS = { ATIVO: 'Ativo', EM_ATIVIDADE: 'Em atividade', FOLGA: 'Folga', FERIAS_AFASTAMENTO: 'Férias / afastamento', IMPEDIDO: 'Impedido', SUSPENSO: 'Suspenso' };
+    const act = user.activity_status || 'ATIVO';
+    if (act !== 'ATIVO' && act !== 'EM_ATIVIDADE') {
+      const actLbl = ACT_LABELS[act] || act;
+      const danger = act === 'SUSPENSO' || act === 'IMPEDIDO';
+      parts.push('<div class="drv-alert ' + (danger ? 'danger' : 'warning') + '">' + icon('user') +
+        '<div><strong>Status: ' + esc(actLbl) + '</strong><span>Você está com status "' + esc(actLbl) + '" e não pode iniciar viagens até que o administrativo atualize seu status.</span></div></div>');
+    }
     const pendingFines = (state.fines || []).filter((f) => !f.acknowledged_at);
     pendingFines.forEach((f) => {
       const amount = (f.amount !== null && f.amount !== undefined && f.amount !== '')

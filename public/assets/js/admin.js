@@ -10,6 +10,18 @@
   /* ---------- constantes ---------- */
   const STATUS = { AVAILABLE: 'Disponível', IN_ROUTE: 'Em rota', MAINTENANCE: 'Em manutenção', AWAITING_REVISION: 'Aguardando revisão', INACTIVE: 'Inativo' };
   const DSTATUS = { PENDING: 'Pendente', ACTIVE: 'Ativo', INACTIVE: 'Inativo' };
+  const ACTIVITY_LABELS = {
+    ATIVO: 'Ativo', EM_ATIVIDADE: 'Em atividade', FOLGA: 'Folga',
+    FERIAS_AFASTAMENTO: 'Férias / afastamento', IMPEDIDO: 'Impedido', SUSPENSO: 'Suspenso'
+  };
+  const ACTIVITY_HELP = {
+    ATIVO: 'Disponível para receber rotas e iniciar viagens normalmente.',
+    EM_ATIVIDADE: 'Motorista em serviço/rota no momento. Continua habilitado a dirigir.',
+    FOLGA: 'Folga programada. Informe o período e o motivo; o motorista não poderá iniciar viagens enquanto estiver neste status.',
+    FERIAS_AFASTAMENTO: 'Férias ou afastamento temporário (ex.: atestado médico, licença). Informe o motivo/embasamento e a previsão de retorno.',
+    IMPEDIDO: 'Impedimento temporário (ex.: CNH vencida, documento irregular, restrição de saúde). Informe o motivo e o prazo.',
+    SUSPENSO: 'Suspensão disciplinar/administrativa. Informe o motivo, o processo e a previsão de retorno.'
+  };
   const CSTATUS = { SUBMITTED: 'A validar', APPROVED: 'Aprovado', REJECTED: 'Reprovado' };
   const VST = { AVAILABLE: 'Disponível', IN_ROUTE: 'Em rota', MAINTENANCE: 'Manutenção', AWAITING_REVISION: 'Aguard. revisão', INACTIVE: 'Inativo' };
   const TST = { ACTIVE: 'Em andamento', COMPLETED: 'Concluída', ABORTED: 'Abortada' };
@@ -56,6 +68,7 @@
     occurrences: [], occurrencesLoaded: false,
     overview: null,
     fineDriverId: null,
+    statusDrivers: [], statusDriverId: null,
     reportsInited: false, activeReport: 'summary', entityCache: {},
     pollTimer: null, refreshing: false
   };
@@ -137,7 +150,7 @@
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     F.stopRefreshLoop();
     F.clearSession();
-    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal') ].forEach((m) => F.closeOverlay(m));
+    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal') ].forEach((m) => F.closeOverlay(m));
     state.user = null; state.role = ''; state.vehicles = []; state.fleetLoaded = false;
     state.queue = []; state.queueLoaded = false; state.drivers = []; state.driversLoaded = false;
     state.routes = []; state.routesLoaded = false; state.occurrences = []; state.occurrencesLoaded = false; state.overview = null;
@@ -153,7 +166,7 @@
     const inApp = !$('appView').classList.contains('hidden');
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     state.user = null; state.role = '';
-    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal') ].forEach((m) => F.closeOverlay(m));
+    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal') ].forEach((m) => F.closeOverlay(m));
     closeSidebar();
     $('appView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
@@ -615,36 +628,48 @@
       return;
     }
     const rows = ds.map((d) => {
-      let actions = '';
+      const statusAction = '<button class="btn btn-secondary btn-sm" type="button" data-driver-action="status" data-id="' + esc(d.id) + '">' + icon('user-check', 'i-sm') + ' Status</button>';
+      let actions = statusAction;
       if (d.status === 'PENDING') {
-        actions = '<button class="btn btn-success btn-sm" type="button" data-driver-action="approve" data-id="' + esc(d.id) + '">' + icon('user-check', 'i-sm') + ' Aprovar</button>' +
+        actions += '<button class="btn btn-success btn-sm" type="button" data-driver-action="approve" data-id="' + esc(d.id) + '">' + icon('user-check', 'i-sm') + ' Aprovar</button>' +
           '<button class="btn btn-danger-soft btn-sm" type="button" data-driver-action="reject" data-id="' + esc(d.id) + '">' + icon('x', 'i-sm') + ' Rejeitar</button>';
       } else if (d.status === 'ACTIVE') {
-        actions = '<button class="btn btn-secondary btn-sm" type="button" data-driver-action="fines" data-id="' + esc(d.id) + '">' + icon('alert-triangle', 'i-sm') + ' Multa</button>' +
+        actions += '<button class="btn btn-secondary btn-sm" type="button" data-driver-action="fines" data-id="' + esc(d.id) + '">' + icon('alert-triangle', 'i-sm') + ' Multa</button>' +
           '<button class="btn btn-danger-soft btn-sm" type="button" data-driver-action="reject" data-id="' + esc(d.id) + '">' + icon('power', 'i-sm') + ' Desativar</button>';
       } else {
-        actions = '<button class="btn btn-secondary btn-sm" type="button" data-driver-action="approve" data-id="' + esc(d.id) + '">' + icon('rotate-ccw', 'i-sm') + ' Reativar</button>';
+        actions += '<button class="btn btn-secondary btn-sm" type="button" data-driver-action="approve" data-id="' + esc(d.id) + '">' + icon('rotate-ccw', 'i-sm') + ' Reativar</button>';
       }
       const cnh = cnhInfo(d.license_expiry);
       const pending = Number(d.pending_fines) || 0;
       const cnhLine = cnh
         ? '<span class="cnh-line' + (cnh.status === 'expired' ? ' danger' : (cnh.status === 'soon' ? ' warn' : '')) + '">' + esc(cnh.label) + '</span>'
         : '<span class="cnh-line">Validade da CNH não informada</span>';
+      const act = d.activity_status || 'ATIVO';
+      const actLabel = ACTIVITY_LABELS[act] || act;
+      const actMetaParts = [];
+      if (d.status_reason) {
+        actMetaParts.push(esc(d.status_reason));
+        if (d.status_end_date) actMetaParts.push('até ' + esc(F.fmtDate(d.status_end_date)));
+        else if (d.status_start_date) actMetaParts.push('desde ' + esc(F.fmtDate(d.status_start_date)));
+      }
+      const actMeta = actMetaParts.length ? '<span class="status-meta">' + actMetaParts.join(' · ') + '</span>' : '';
       return '<tr>' +
         '<td><div class="td-user"><span class="avatar">' + esc(F.initials(d.name)) + '</span><div><strong>' + esc(d.name) + (pending ? ' <span class="pill bad" style="vertical-align:middle">' + pending + ' multa' + (pending > 1 ? 's' : '') + ' pendente' + (pending > 1 ? 's' : '') + '</span>' : '') + '</strong><span>' + esc(d.email) + '</span></div></div></td>' +
         '<td>' + esc(d.phone || '—') + '</td>' +
         '<td>' + esc(d.license_number || '—') + cnhLine + '</td>' +
         '<td><span class="badge ' + esc(d.status) + '">' + esc(DSTATUS[d.status] || d.status) + '</span></td>' +
+        '<td><div class="status-cell"><span class="badge ' + esc(act) + '">' + esc(actLabel) + '</span>' + actMeta + '</div></td>' +
         '<td><div class="td-actions">' + actions + '</div></td>' +
       '</tr>';
     }).join('');
-    $('drivers').innerHTML = '<div class="table-wrap"><table class="data"><thead><tr><th>Motorista</th><th>Telefone</th><th>CNH</th><th>Status</th><th>Ações</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    $('drivers').innerHTML = '<div class="table-wrap"><table class="data"><thead><tr><th>Motorista</th><th>Telefone</th><th>CNH</th><th>Status da conta</th><th>Status de atividade</th><th>Ações</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
   async function onDriverAction(action, id) {
     const d = state.drivers.find((x) => x.id === id);
     if (!d) return;
     if (action === 'fines') { openFineModal(d); return; }
+    if (action === 'status') { openStatusModal(d); return; }
     if (action === 'approve') {
       const r = await api('/drivers/' + id + '/approve', { method: 'PATCH' });
       if (r.status === 401) return;
@@ -942,9 +967,12 @@
     const stopped = listHtml(d.stopped_with_vehicle, (it) =>
       '<li><strong>' + esc(it.driver_name) + '</strong><span>· ' + esc(it.plate) + (it.has_signal ? '' : ' · sem sinal') + (it.last_location_at ? ' · ' + esc(F.fmtTime(it.last_location_at)) : '') + '</span></li>');
     const without = listHtml(d.without_vehicle, (it) => {
+      let extra = '';
+      const act = it.activity_status || 'ATIVO';
+      if (act !== 'ATIVO' && act !== 'EM_ATIVIDADE') extra += ' · ' + (ACTIVITY_LABELS[act] || act);
       const cnh = cnhInfo(it.license_expiry);
-      const warn = cnh && (cnh.status === 'expired' || cnh.status === 'soon') ? ' · CNH ' + (cnh.status === 'expired' ? 'vencida' : 'vence em ' + cnh.days + 'd') : '';
-      return '<li><strong>' + esc(it.name) + '</strong><span>' + esc(warn) + '</span></li>';
+      if (cnh && (cnh.status === 'expired' || cnh.status === 'soon')) extra += ' · CNH ' + (cnh.status === 'expired' ? 'vencida' : 'vence em ' + cnh.days + 'd');
+      return '<li><strong>' + esc(it.name) + '</strong><span>' + esc(extra) + '</span></li>';
     });
     const cars = listHtml(d.vehicles_without_driver, (it) =>
       '<li><strong>' + esc(it.plate) + '</strong><span>· ' + esc(it.brand) + ' ' + esc(it.model) + '</span></li>');
@@ -1130,6 +1158,116 @@
     closeFineModal();
     toast('Multa registrada. O motorista receberá o alerta.', 'success');
     loadDrivers();
+  }
+
+  /* ======================================================================
+     STATUS DE ATIVIDADE DO MOTORISTA (com embasamento e histórico)
+     ====================================================================== */
+  function closeStatusModal() { F.closeOverlay($('statusModal')); }
+  function currentStatusDriver() {
+    return state.statusDrivers.find((d) => d.id === $('stDriver').value) || null;
+  }
+  function updateStatusHelp() {
+    const v = $('stStatus').value;
+    $('stHelp').textContent = ACTIVITY_HELP[v] || 'Selecione o novo status para ver a orientação de embasamento.';
+  }
+  function updateStatusCurrent() {
+    const d = currentStatusDriver();
+    const box = $('stCurrent');
+    if (!d) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    const act = d.activity_status || 'ATIVO';
+    const label = ACTIVITY_LABELS[act] || act;
+    let meta = '';
+    if (d.status_reason) meta = ' · ' + esc(d.status_reason) + (d.status_end_date ? ' (até ' + esc(F.fmtDate(d.status_end_date)) + ')' : '');
+    box.classList.remove('hidden');
+    box.innerHTML = '<span>Status atual:</span><span class="badge ' + esc(act) + '">' + esc(label) + '</span>' + (meta ? '<span>' + meta + '</span>' : '');
+  }
+  async function loadStatusHistory() {
+    const id = $('stDriver').value;
+    const wrap = $('stHistoryWrap'), box = $('stHistory');
+    if (!id) { wrap.classList.add('hidden'); box.innerHTML = ''; return; }
+    const r = await api('/drivers/' + id + '/status-history');
+    if (r.status === 401) return;
+    if (!r.ok) { wrap.classList.add('hidden'); return; }
+    const hist = r.data.history || [];
+    wrap.classList.remove('hidden');
+    if (!hist.length) { box.innerHTML = '<div class="sh-empty">Nenhum registro de status ainda.</div>'; return; }
+    box.innerHTML = hist.slice(0, 8).map((h) => {
+      const newLbl = ACTIVITY_LABELS[h.new_status] || h.new_status;
+      const period = [];
+      if (h.start_date) period.push('Início: ' + F.fmtDate(h.start_date));
+      if (h.end_date) period.push('Término: ' + F.fmtDate(h.end_date));
+      const prev = (h.previous_status && h.previous_status !== h.new_status)
+        ? '<span class="muted" style="font-size:11px">← ' + esc(ACTIVITY_LABELS[h.previous_status] || h.previous_status) + '</span>' : '';
+      const extraParts = [];
+      if (period.length) extraParts.push(period.join(' · '));
+      if (h.notes) extraParts.push('Obs.: ' + h.notes);
+      return '<div class="sh-item"><div class="sh-head"><span class="badge ' + esc(h.new_status) + '">' + esc(newLbl) + '</span>' + prev +
+        '<span class="sh-meta">' + esc(F.fmtDateTime(h.created_at)) + (h.changed_by_name ? ' · ' + esc(h.changed_by_name) : '') + '</span></div>' +
+        '<div class="sh-reason">' + esc(h.reason) + '</div>' +
+        (extraParts.length ? '<div class="sh-extra">' + esc(extraParts.join(' · ')) + '</div>' : '') +
+      '</div>';
+    }).join('');
+  }
+  async function onStatusDriverChange() {
+    state.statusDriverId = $('stDriver').value || null;
+    updateStatusCurrent();
+    const d = currentStatusDriver();
+    $('stStatus').value = d ? (d.activity_status || 'ATIVO') : '';
+    updateStatusHelp();
+    await loadStatusHistory();
+  }
+  async function openStatusModal(driver) {
+    state.statusDriverId = driver ? driver.id : null;
+    hideAlert($('stMsg'));
+    $('stDriver').innerHTML = '<option value="">Carregando motoristas…</option>';
+    $('stCurrent').classList.add('hidden'); $('stCurrent').innerHTML = '';
+    $('stStatus').value = '';
+    $('stReason').value = ''; $('stNotes').value = '';
+    $('stStart').value = ymdLocal(new Date()); $('stEnd').value = '';
+    updateStatusHelp();
+    $('stHistoryWrap').classList.add('hidden'); $('stHistory').innerHTML = '';
+    F.openOverlay($('statusModal'));
+    const r = await api('/drivers');
+    if (r.status === 401) return;
+    if (!r.ok) { showAlert($('stMsg'), r.data.error || 'Erro ao carregar motoristas.'); return; }
+    state.statusDrivers = r.data.drivers || [];
+    if (!state.statusDrivers.length) {
+      $('stDriver').innerHTML = '<option value="">(nenhum motorista cadastrado)</option>';
+      return;
+    }
+    $('stDriver').innerHTML = '<option value="">— selecione —</option>' + state.statusDrivers.map((d) =>
+      '<option value="' + esc(d.id) + '">' + esc(d.name) + ' (' + esc(d.email) + ')</option>'
+    ).join('');
+    const chosen = state.statusDriverId || (state.statusDrivers.length === 1 ? state.statusDrivers[0].id : '');
+    if (chosen) { $('stDriver').value = chosen; await onStatusDriverChange(); }
+  }
+  async function saveStatus(e) {
+    if (e) e.preventDefault();
+    const msg = $('stMsg');
+    hideAlert(msg);
+    const driverId = $('stDriver').value;
+    if (!driverId) { showAlert(msg, 'Selecione o motorista.'); return; }
+    const statusVal = $('stStatus').value;
+    if (!statusVal) { showAlert(msg, 'Selecione o novo status de atividade.'); return; }
+    const reason = $('stReason').value.trim();
+    if (reason.length < 3) { showAlert(msg, 'Informe o motivo/embasamento (mínimo 3 caracteres).'); return; }
+    const startDate = $('stStart').value || null;
+    const endDate = $('stEnd').value || null;
+    if (startDate && endDate && endDate < startDate) { showAlert(msg, 'A previsão de retorno/término não pode ser anterior à data de início.'); return; }
+    const notes = $('stNotes').value.trim();
+    setLoading($('stSave'), true);
+    const r = await api('/drivers/' + driverId + '/status', {
+      method: 'PATCH',
+      body: { activity_status: statusVal, reason, start_date: startDate, end_date: endDate, notes: notes || null }
+    });
+    setLoading($('stSave'), false);
+    if (r.status === 401) return;
+    if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao salvar status.'); return; }
+    closeStatusModal();
+    toast('Status do motorista atualizado para ' + (ACTIVITY_LABELS[statusVal] || statusVal) + '.', 'success');
+    if (state.tab === 'drivers') loadDrivers();
+    loadOverview(true);
   }
 
   /* ======================================================================
@@ -1615,6 +1753,15 @@
     $('refreshDriversBtn').addEventListener('click', () => loadDrivers());
     $('newDriverPageBtn').addEventListener('click', () => openUserModal('DRIVER', 'new'));
     $('editDriverPageBtn').addEventListener('click', () => openUserModal('DRIVER', 'edit'));
+    $('statusPageBtn').addEventListener('click', () => openStatusModal(null));
+    $('dashboardStatusBtn').addEventListener('click', () => openStatusModal(null));
+    $('stDriver').addEventListener('change', onStatusDriverChange);
+    $('stStatus').addEventListener('change', updateStatusHelp);
+    $('statusModal').addEventListener('click', (e) => { if (e.target === $('statusModal')) closeStatusModal(); });
+    $('statusModal').addEventListener('overlay-close', closeStatusModal);
+    $('stClose').addEventListener('click', closeStatusModal);
+    $('stCancel').addEventListener('click', closeStatusModal);
+    $('statusForm').addEventListener('submit', saveStatus);
     $('drivers').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-driver-action]');
       if (!btn) return;

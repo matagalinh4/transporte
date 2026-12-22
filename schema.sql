@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
   phone           VARCHAR(20) NULL,
   role            ENUM('ADMIN','DRIVER','REVIEWER') NOT NULL,
   status          ENUM('PENDING','ACTIVE','INACTIVE') NOT NULL DEFAULT 'PENDING',
+  activity_status ENUM('ATIVO','EM_ATIVIDADE','FOLGA','FERIAS_AFASTAMENTO','IMPEDIDO','SUSPENSO') NOT NULL DEFAULT 'ATIVO',
   license_number  VARCHAR(30) NULL,
   license_expiry  DATE NULL,
   approved_by_id  CHAR(36) NULL,
@@ -204,4 +205,20 @@ CREATE TABLE IF NOT EXISTS routes (
   INDEX idx_routes_driver_status (driver_id, status),
   INDEX idx_routes_status_created (status, created_at),
   INDEX idx_routes_trip (trip_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS driver_status_history (
+  id              CHAR(36) PRIMARY KEY,
+  driver_id       CHAR(36) NOT NULL,
+  previous_status VARCHAR(30) NULL,
+  new_status      VARCHAR(30) NOT NULL,
+  reason          VARCHAR(500) NOT NULL,
+  start_date      DATE NULL,
+  end_date        DATE NULL,
+  notes           TEXT NULL,
+  changed_by_id   CHAR(36) NOT NULL,
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_dsh_driver  FOREIGN KEY (driver_id)      REFERENCES users(id),
+  CONSTRAINT fk_dsh_changer FOREIGN KEY (changed_by_id) REFERENCES users(id),
+  INDEX idx_dsh_driver_time (driver_id, created_at)
 ) ENGINE=InnoDB;

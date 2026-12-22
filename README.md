@@ -58,7 +58,8 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 │   ├── 002_features.sql            # Ocorrências/mídias, multas e rotas (idempotente)
 │   ├── 003_trip_route_info.sql     # Distância da rota e horários de saída/retorno na viagem
 │   ├── 004_routes_details.sql      # Percurso e horários previstos na rota determinada
-│   └── 005_routes_schedule.sql     # Percurso total (km) e data/hora previstas na rota
+│   ├── 005_routes_schedule.sql     # Percurso total (km) e data/hora previstas na rota
+│   └── 006_driver_status.sql       # Status de atividade do motorista + histórico (embasamento)
 ├── schema.sql                  # Esquema completo (inclui inspections e índices)
 ├── dev-router.php              # Roteador para o servidor embutido do PHP
 ├── setup-wsl.sh / start-wsl.sh # Instalação/execução local em Ubuntu/WSL
@@ -90,6 +91,14 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 - **Alerta de multas**: o administrativo registra multa (data, hora, local, descrição e valor
   opcional) na tela de Motoristas; o motorista recebe o alerta com data/hora/local e confirma
   ciência (“Estou ciente”).
+- **Status de atividade do motorista (com embasamento)**: botão **“Status do motorista”** na tela de
+  Motoristas (e cópia no Dashboard/Frota) e ação **“Status”** em cada linha da lista. Opções:
+  **Ativo**, **Em atividade**, **Folga**, **Férias / afastamento**, **Impedido** e **Suspenso**.
+  Cada alteração exige **motivo/embasamento**, permite informar **data de início**, **previsão de
+  retorno/término** e **observações**, e gera um registro no **histórico** do motorista (com autor e
+  data/hora), exibido no modal e resumido na coluna “Status de atividade”. Motoristas com status
+  diferente de Ativo/Em atividade não podem receber rotas nem fazer check-in; a área do motorista
+  mostra um alerta com o status atual.
 - **Panorama em tempo real** (dashboard): motorista em movimento (com base na velocidade/deslocamento
   das localizações recentes), motorista com o carro parado, motoristas sem carro e carros sem
   motorista (disponíveis), com nomes/placas.
@@ -135,8 +144,10 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 | POST | `/trips/{id}/location` | DRIVER | Registra latitude/longitude/velocidade da viagem ativa |
 | PATCH | `/trips/{id}/route-info` | DRIVER | Salva dados opcionais da rota: `routeDistanceKm`, `departureTime` (HH:MM), `returnTime` (HH:MM) |
 | POST | `/trips/{id}/checklist` | DRIVER | Checklist `DEPARTURE` ou `RETURN` (no retorno aceita os mesmos campos opcionais de rota) |
-| GET | `/drivers` | ADMIN | Lista motoristas |
+| GET | `/drivers` | ADMIN | Lista motoristas (conta, status de atividade, último motivo/período, multas pendentes) |
 | PATCH | `/drivers/{id}/approve` \| `reject` | ADMIN | Aprovar/reativar ou rejeitar/desativar |
+| PATCH | `/drivers/{id}/status` | ADMIN | Define status de atividade (`activity_status`, `reason`, `start_date`, `end_date`, `notes`) e registra no histórico |
+| GET | `/drivers/{id}/status-history` | ADMIN | Histórico de status do motorista com embasamento, período e autor |
 | GET/POST | `/users?role=DRIVER\|REVIEWER` · `/users` | ADMIN | Consultar/cadastrar usuários |
 | PATCH | `/users/{id}` | ADMIN | Editar nome, contato, CNH e senha |
 | GET | `/maintenance/queue` | REVIEWER | Fila de manutenção/revisão |
@@ -235,14 +246,16 @@ mysql -u fleet_app -p fleet < migrations/002_features.sql
 mysql -u fleet_app -p fleet < migrations/003_trip_route_info.sql
 mysql -u fleet_app -p fleet < migrations/004_routes_details.sql
 mysql -u fleet_app -p fleet < migrations/005_routes_schedule.sql
+mysql -u fleet_app -p fleet < migrations/006_driver_status.sql
 ```
 
-As cinco migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
+As seis migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
 tabelas `occurrences`, `occurrence_media`, `fines` e `routes`; a `003` adiciona em `trips` as colunas
 opcionais `route_distance_km`, `departure_time` e `return_time`; a `004` adiciona em `routes` as colunas
 opcionais `route_path`, `departure_time` e `return_time`; a `005` adiciona em `routes`
 `total_distance_km`, `planned_departure_at` e `planned_return_at` (percurso total em km e data/hora
-previstas de saída e retorno). Publique PHP, HTML e a pasta `assets`
+previstas de saída e retorno); a `006` adiciona `users.activity_status` (padrão `ATIVO`) e a tabela
+`driver_status_history` com motivo, período, observações e autor de cada alteração de status. Publique PHP, HTML e a pasta `assets`
 juntos, garanta que `public/uploads` seja gravável pelo Apache (ex.: `chown www-data` / `chmod 775`)
 e atualize a página que estiver aberta. Em instalações Docker, o `deploy/install-vps.sh` já ajusta a
 permissão e o `deploy/Dockerfile` eleva os limites de upload (`deploy/uploads.ini`). Os índices

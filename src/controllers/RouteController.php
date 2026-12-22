@@ -56,11 +56,14 @@ class RouteController {
         if ($driverId === '') { http_response_code(422); echo json_encode(['error' => 'Selecione o motorista']); return; }
 
         $pdo = Database::pdo();
-        $dst = $pdo->prepare("SELECT id, status FROM users WHERE id = ? AND role = 'DRIVER'");
+        $dst = $pdo->prepare("SELECT id, status, activity_status FROM users WHERE id = ? AND role = 'DRIVER'");
         $dst->execute([$driverId]);
         $driver = $dst->fetch();
         if (!$driver) { http_response_code(404); echo json_encode(['error' => 'Motorista não encontrado']); return; }
         if ($driver['status'] !== 'ACTIVE') { http_response_code(409); echo json_encode(['error' => 'O motorista precisa estar ativo para receber rotas']); return; }
+        if (!DriverController::canDrive($driver['activity_status'] ?? 'ATIVO')) {
+            http_response_code(409); echo json_encode(['error' => 'Motorista está com status "' . DriverController::activityLabel($driver['activity_status'] ?? 'ATIVO') . '" e não pode receber rotas']); return;
+        }
 
         $id = Database::uuid();
         $pdo->prepare(

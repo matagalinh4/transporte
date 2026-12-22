@@ -71,7 +71,7 @@ class DashboardController {
             if ($isMoving) $moving[] = $item; else $stopped[] = $item;
         }
 
-        $activeDrivers = $pdo->query("SELECT id, name, phone, license_expiry FROM users WHERE role = 'DRIVER' AND status = 'ACTIVE' ORDER BY name")->fetchAll();
+        $activeDrivers = $pdo->query("SELECT id, name, phone, license_expiry, activity_status FROM users WHERE role = 'DRIVER' AND status = 'ACTIVE' ORDER BY name")->fetchAll();
         $busy = [];
         foreach ($trips as $t) $busy[$t['driver_id']] = true;
         $withoutVehicle = [];

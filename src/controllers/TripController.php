@@ -7,10 +7,15 @@ class TripController {
         try {
             $pdo->beginTransaction();
             // Serializa check-ins do mesmo motorista, inclusive para veículos diferentes.
-            $driver = $pdo->prepare('SELECT status FROM users WHERE id = ? FOR UPDATE');
+            $driver = $pdo->prepare('SELECT status, activity_status FROM users WHERE id = ? FOR UPDATE');
             $driver->execute([$u['sub']]);
-            if ($driver->fetchColumn() !== 'ACTIVE') {
+            $drv = $driver->fetch();
+            if (!$drv || $drv['status'] !== 'ACTIVE') {
                 $pdo->rollBack(); http_response_code(403); echo json_encode(['error' => 'Motorista inativo']); return;
+            }
+            if (!DriverController::canDrive($drv['activity_status'] ?? 'ATIVO')) {
+                $pdo->rollBack(); http_response_code(409);
+                echo json_encode(['error' => 'Motorista está com status "' . DriverController::activityLabel($drv['activity_status'] ?? 'ATIVO') . '" e não pode iniciar viagens']); return;
             }
             $st = $pdo->prepare('SELECT status, current_odometer, last_revision_odometer, revision_threshold_km FROM vehicles WHERE id = ? FOR UPDATE');
             $st->execute([$b['vehicleId']]);

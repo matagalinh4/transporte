@@ -15,6 +15,7 @@ class AuthController {
             'phone'          => $u['phone'] ?? null,
             'license_number' => $u['license_number'] ?? null,
             'license_expiry' => $u['license_expiry'] ?? null,
+            'activity_status' => $u['activity_status'] ?? 'ATIVO',
         ];
     }
 
@@ -36,6 +37,7 @@ class AuthController {
             'id' => $u['sub'], 'name' => $u['name'], 'email' => $u['email'], 'role' => $u['role'],
             'phone' => $u['phone'] ?? null, 'license_number' => $u['license_number'] ?? null,
             'license_expiry' => $u['license_expiry'] ?? null,
+            'activity_status' => $u['activity_status'] ?? 'ATIVO',
         ])]);
     }
 
@@ -46,6 +48,7 @@ class AuthController {
             'id' => $u['sub'], 'name' => $u['name'], 'email' => $u['email'], 'role' => $u['role'],
             'phone' => $u['phone'] ?? null, 'license_number' => $u['license_number'] ?? null,
             'license_expiry' => $u['license_expiry'] ?? null,
+            'activity_status' => $u['activity_status'] ?? 'ATIVO',
         ]));
     }
 
@@ -112,7 +115,7 @@ class AuthController {
         }
 
         $pdo = Database::pdo();
-        $st  = $pdo->prepare('SELECT id, name, email, phone, license_number, license_expiry, password_hash, role, status FROM users WHERE email = ?');
+        $st  = $pdo->prepare('SELECT id, name, email, phone, license_number, license_expiry, activity_status, password_hash, role, status FROM users WHERE email = ?');
         $st->execute([$email]);
         $u = $st->fetch();
 

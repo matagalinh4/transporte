@@ -7,7 +7,7 @@ class UserController {
             http_response_code(422); echo json_encode(['error' => 'role inválido']); return;
         }
         $pdo = Database::pdo();
-        $st = $pdo->prepare("SELECT id, name, email, phone, license_number, license_expiry, status FROM users WHERE role = ? ORDER BY name");
+        $st = $pdo->prepare("SELECT id, name, email, phone, license_number, license_expiry, status, activity_status FROM users WHERE role = ? ORDER BY name");
         $st->execute([$role]);
         echo json_encode(['users' => $st->fetchAll()]);
     }
