@@ -94,6 +94,7 @@ sudo docker exec -i fleet-db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" fl
 sudo docker exec -i fleet-db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" fleet' < migrations/004_routes_details.sql
 sudo docker exec -i fleet-db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" fleet' < migrations/005_routes_schedule.sql
 sudo docker exec -i fleet-db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" fleet' < migrations/006_driver_status.sql
+sudo docker exec -i fleet-db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" fleet' < migrations/007_profile_photo.sql
 sudo mkdir -p public/uploads && sudo chown 0:$(getent group www-data | cut -d: -f3) public/uploads && sudo chmod 775 public/uploads
 sudo docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build
 ```

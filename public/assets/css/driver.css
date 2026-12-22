@@ -34,6 +34,12 @@ body.driver {
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
+.drv-user-wrap { flex: 1; min-width: 0; }
+.drv-user-btn { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 4px 8px 4px 4px; border-radius: 12px; color: var(--ink); min-width: 0; transition: background var(--ease); }
+.drv-user-btn:hover { background: var(--surface-3); }
+.drv-user-wrap .user-chip-chev { color: var(--muted); flex-shrink: 0; }
+.driver-top-avatar { width: 35px; height: 35px; font-size: 12.5px; }
+.drv-user-wrap .user-menu { left: 0; right: auto; width: min(270px, calc(100vw - 32px)); }
 .drv-topbar-title { flex: 1; min-width: 0; line-height: 1.2; }
 .drv-topbar-title strong { display: block; font-size: 15px; font-weight: 750; letter-spacing: -.02em; }
 .drv-topbar-title span { display: block; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

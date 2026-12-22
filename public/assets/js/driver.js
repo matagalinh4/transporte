@@ -69,6 +69,7 @@
   function showLogin() {
     stopRouteTimers();
     closeDrawer();
+    closeUserMenu();
     F.closeOverlay($('occModal'));
     $('driverAlerts').classList.add('hidden');
     $('appView').classList.add('hidden');
@@ -147,12 +148,7 @@
       });
       return;
     }
-    const user = state.user || F.getUser() || {};
-    const name = user.name || user.email || 'Motorista';
-    $('drawerAvatar').textContent = F.initials(name);
-    $('drawerName').textContent = name;
-    $('drawerEmail').textContent = user.email || '';
-    $('userLine').textContent = name + ' · ' + F.roleLabel('DRIVER');
+    updateDriverIdentity();
     $('loginView').classList.add('hidden');
     $('appView').classList.remove('hidden');
     closeDrawer();
@@ -178,6 +174,28 @@
       F.clearSession();
     }
     showLogin();
+  }
+
+  function updateDriverIdentity() {
+    const user = state.user || F.getUser() || {};
+    const name = user.name || user.email || 'Motorista';
+    F.applyAvatar($('driverAvatar'), user);
+    F.applyAvatar($('drawerAvatar'), user);
+    $('drawerName').textContent = name;
+    $('drawerEmail').textContent = user.email || '';
+    if ($('driverMenuName')) $('driverMenuName').textContent = name;
+    if ($('driverMenuEmail')) $('driverMenuEmail').textContent = user.email || '';
+    $('userLine').textContent = name + ' · ' + F.roleLabel('DRIVER');
+  }
+  function openUserMenu() {
+    $('driverUserMenu').classList.remove('hidden');
+    $('driverUserBtn').setAttribute('aria-expanded', 'true');
+  }
+  function closeUserMenu() {
+    const m = $('driverUserMenu');
+    if (!m) return;
+    m.classList.add('hidden');
+    $('driverUserBtn').setAttribute('aria-expanded', 'false');
   }
 
   /* ---------- drawer ---------- */
@@ -759,6 +777,32 @@
       try { $('email').focus(); } catch (e) {}
     });
     $('backToAreas').addEventListener('click', () => { window.location.href = '/index.html'; });
+
+    // menu do usuário (Perfil / Sair)
+    $('driverUserBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      if ($('driverUserMenu').classList.contains('hidden')) openUserMenu(); else closeUserMenu();
+    });
+    $('driverUserMenu').addEventListener('click', (e) => {
+      const item = e.target.closest('[data-user-action]');
+      if (!item) return;
+      const action = item.getAttribute('data-user-action');
+      closeUserMenu();
+      if (action === 'profile') {
+        F.openProfile({
+          user: state.user || F.getUser(),
+          onUpdated: (user) => {
+            state.user = Object.assign({}, state.user, user);
+            updateDriverIdentity();
+            renderAlerts();
+          }
+        });
+      } else if (action === 'logout') {
+        logout();
+      }
+    });
+    document.addEventListener('click', (e) => { if (!e.target.closest('.drv-user-wrap')) closeUserMenu(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeUserMenu(); });
 
     // app
     $('menuBtn').addEventListener('click', openDrawer);

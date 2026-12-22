@@ -62,6 +62,9 @@
     image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
     video: '<path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2" ry="2"/>',
     award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>',
+    camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+    trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+    'chevron-down': '<path d="m6 9 6 6 6-6"/>',
     activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'
   };
@@ -102,6 +105,20 @@
     if (!parts.length) return '?';
     return ((parts[0][0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
   };
+  function applyAvatar(el, user) {
+    if (!el) return;
+    const path = user && user.avatar_path ? String(user.avatar_path).replace(/^\/+/, '') : '';
+    if (path) {
+      el.innerHTML = '';
+      const img = document.createElement('img');
+      img.src = '/' + path;
+      img.alt = '';
+      img.loading = 'lazy';
+      el.appendChild(img);
+    } else {
+      el.textContent = initials(user && (user.name || user.email));
+    }
+  }
   const ROLE_LABELS = { ADMIN: 'Administrativo', REVIEWER: 'Revisor', DRIVER: 'Motorista' };
   const roleLabel = (r) => ROLE_LABELS[r] || r || '';
   const debounce = (fn, ms) => {
@@ -382,9 +399,186 @@
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
+  /* ---------- perfil do usuário (foto, dados e senha) ---------- */
+  const profileState = { user: null, opts: null };
+
+  function setProfileMsg(el, text, type) {
+    el.className = 'alert' + (type ? ' ' + type : '');
+    el.innerHTML = icon(type === 'ok' ? 'check-circle' : 'alert-circle') + '<span>' + esc(text) + '</span>';
+  }
+  function hideProfileMsg(el) { el.className = 'alert hidden'; el.innerHTML = ''; }
+  function setBtnLoading(btn, on) { if (!btn) return; btn.classList.toggle('is-loading', !!on); btn.disabled = !!on; }
+
+  function ensureProfileModal() {
+    let overlay = document.getElementById('profileModal');
+    if (overlay) return overlay;
+    overlay = document.createElement('div');
+    overlay.id = 'profileModal';
+    overlay.className = 'overlay hidden';
+    overlay.innerHTML =
+      '<div class="modal profile-modal" role="dialog" aria-modal="true" aria-labelledby="pfTitle">' +
+        '<div class="modal-head">' +
+          '<div><h3 id="pfTitle">Meu perfil</h3><div class="sub">Atualize sua foto, seus dados e sua senha.</div></div>' +
+          '<button class="modal-close" type="button" id="pfCloseX" aria-label="Fechar">' + icon('x') + '</button>' +
+        '</div>' +
+        '<div class="modal-body">' +
+          '<div class="profile-top">' +
+            '<div class="avatar profile-avatar" id="pfAvatar">?</div>' +
+            '<div class="profile-id">' +
+              '<strong id="pfCardName">—</strong>' +
+              '<span id="pfCardRole">—</span>' +
+              '<span id="pfCardEmail"></span>' +
+              '<div class="profile-photo-actions">' +
+                '<input type="file" id="pfPhotoInput" accept="image/jpeg,image/png,image/webp,image/gif" class="sr-only">' +
+                '<button class="btn btn-secondary btn-sm" type="button" id="pfPhotoBtn">' + icon('camera', 'i-sm') + ' Alterar foto</button>' +
+                '<button class="btn btn-danger-soft btn-sm hidden" type="button" id="pfRemovePhoto">' + icon('trash', 'i-sm') + ' Remover foto</button>' +
+              '</div>' +
+              '<div class="field-hint">JPG, PNG, WEBP ou GIF — até 5 MB.</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="profile-section">' +
+            '<div class="profile-sec-title">' + icon('user') + ' Dados pessoais</div>' +
+            '<div class="field"><label for="pfName">Nome completo</label><input id="pfName" type="text" maxlength="120" autocomplete="name"></div>' +
+            '<div class="form-grid">' +
+              '<div class="field"><label for="pfEmail">E-mail</label><input id="pfEmail" type="email" maxlength="160" autocomplete="email"></div>' +
+              '<div class="field"><label for="pfPhone">Telefone (WhatsApp)</label><input id="pfPhone" type="text" maxlength="20" autocomplete="tel"></div>' +
+            '</div>' +
+            '<div id="pfDriverFields" class="form-grid hidden">' +
+              '<div class="field"><label for="pfLicense">CNH</label><input id="pfLicense" type="text" maxlength="30" autocomplete="off"></div>' +
+              '<div class="field"><label for="pfLicenseExpiry">Vencimento da CNH</label><input id="pfLicenseExpiry" type="date"></div>' +
+            '</div>' +
+            '<div id="pfMsgData" class="alert hidden" role="alert"></div>' +
+            '<button class="btn" type="button" id="pfSaveData">' + icon('check', 'i-sm') + ' Salvar dados</button>' +
+          '</div>' +
+          '<div class="profile-section">' +
+            '<div class="profile-sec-title">' + icon('lock') + ' Mudar senha</div>' +
+            '<div class="form-grid">' +
+              '<div class="field"><label for="pfCurrentPass">Senha atual</label><input id="pfCurrentPass" type="password" maxlength="72" autocomplete="current-password"></div>' +
+              '<div class="field"><label for="pfNewPass">Nova senha</label><input id="pfNewPass" type="password" maxlength="72" autocomplete="new-password" placeholder="mínimo 6 caracteres"></div>' +
+            '</div>' +
+            '<div class="field"><label for="pfConfirmPass">Confirmar nova senha</label><input id="pfConfirmPass" type="password" maxlength="72" autocomplete="new-password"></div>' +
+            '<div id="pfMsgPass" class="alert hidden" role="alert"></div>' +
+            '<button class="btn btn-secondary" type="button" id="pfSavePass">' + icon('key', 'i-sm') + ' Alterar senha</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="modal-foot"><button class="btn btn-secondary" type="button" id="pfClose">Fechar</button></div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+    const byId = (id) => document.getElementById(id);
+    const close = () => closeOverlay(overlay);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    overlay.addEventListener('overlay-close', close);
+    byId('pfClose').addEventListener('click', close);
+    byId('pfCloseX').addEventListener('click', close);
+
+    byId('pfPhotoBtn').addEventListener('click', () => byId('pfPhotoInput').click());
+    byId('pfPhotoInput').addEventListener('change', async () => {
+      const input = byId('pfPhotoInput');
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) { toast('Formato inválido. Use JPG, PNG, WEBP ou GIF.', 'error'); input.value = ''; return; }
+      if (file.size > 5 * 1024 * 1024) { toast('Foto muito grande (máximo 5 MB).', 'error'); input.value = ''; return; }
+      const fd = new FormData();
+      fd.append('photo', file);
+      const btn = byId('pfPhotoBtn');
+      setBtnLoading(btn, true);
+      const r = await api('/profile/photo', { method: 'POST', body: fd });
+      setBtnLoading(btn, false);
+      input.value = '';
+      if (r.status === 401) return;
+      if (!r.ok) { toast(r.data.error || 'Erro ao enviar a foto.', 'error'); return; }
+      applyProfileUpdate(r.data.user);
+      toast('Foto de perfil atualizada.', 'success');
+    });
+    byId('pfRemovePhoto').addEventListener('click', async () => {
+      const btn = byId('pfRemovePhoto');
+      setBtnLoading(btn, true);
+      const r = await api('/profile/photo', { method: 'DELETE' });
+      setBtnLoading(btn, false);
+      if (r.status === 401) return;
+      if (!r.ok) { toast(r.data.error || 'Erro ao remover a foto.', 'error'); return; }
+      applyProfileUpdate(r.data.user);
+      toast('Foto de perfil removida.', 'success');
+    });
+    byId('pfSaveData').addEventListener('click', async () => {
+      const msg = byId('pfMsgData');
+      hideProfileMsg(msg);
+      const name = byId('pfName').value.trim(), email = byId('pfEmail').value.trim();
+      if (name.length < 2) { setProfileMsg(msg, 'Informe seu nome completo.'); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setProfileMsg(msg, 'Informe um e-mail válido.'); return; }
+      const body = { name, email, phone: byId('pfPhone').value.trim() || null };
+      if (profileState.user && profileState.user.role === 'DRIVER') {
+        body.license_number = byId('pfLicense').value.trim() || null;
+        body.license_expiry = byId('pfLicenseExpiry').value || null;
+      }
+      const btn = byId('pfSaveData');
+      setBtnLoading(btn, true);
+      const r = await api('/profile', { method: 'PATCH', body });
+      setBtnLoading(btn, false);
+      if (r.status === 401) return;
+      if (!r.ok) { setProfileMsg(msg, r.data.error || 'Erro ao salvar os dados.'); return; }
+      applyProfileUpdate(r.data.user);
+      setProfileMsg(msg, 'Dados atualizados com sucesso.', 'ok');
+      toast('Perfil atualizado.', 'success');
+    });
+    byId('pfSavePass').addEventListener('click', async () => {
+      const msg = byId('pfMsgPass');
+      hideProfileMsg(msg);
+      const current = byId('pfCurrentPass').value, nw = byId('pfNewPass').value, confirm = byId('pfConfirmPass').value;
+      if (!current) { setProfileMsg(msg, 'Informe a senha atual.'); return; }
+      if (nw.length < 6 || nw.length > 72) { setProfileMsg(msg, 'A nova senha deve ter entre 6 e 72 caracteres.'); return; }
+      if (nw !== confirm) { setProfileMsg(msg, 'A confirmação não confere com a nova senha.'); return; }
+      const btn = byId('pfSavePass');
+      setBtnLoading(btn, true);
+      const r = await api('/profile/password', { method: 'POST', body: { current_password: current, new_password: nw } });
+      setBtnLoading(btn, false);
+      if (r.status === 401) return;
+      if (!r.ok) { setProfileMsg(msg, r.data.error || 'Erro ao alterar a senha.'); return; }
+      byId('pfCurrentPass').value = ''; byId('pfNewPass').value = ''; byId('pfConfirmPass').value = '';
+      setProfileMsg(msg, 'Senha alterada com sucesso.', 'ok');
+      toast('Senha alterada.', 'success');
+    });
+    return overlay;
+  }
+
+  function renderProfileForm(user) {
+    const byId = (id) => document.getElementById(id);
+    profileState.user = user || {};
+    applyAvatar(byId('pfAvatar'), profileState.user);
+    byId('pfCardName').textContent = profileState.user.name || '—';
+    byId('pfCardRole').textContent = roleLabel(profileState.user.role) || '—';
+    byId('pfCardEmail').textContent = profileState.user.email || '';
+    byId('pfRemovePhoto').classList.toggle('hidden', !profileState.user.avatar_path);
+    byId('pfName').value = profileState.user.name || '';
+    byId('pfEmail').value = profileState.user.email || '';
+    byId('pfPhone').value = profileState.user.phone || '';
+    const isDriver = profileState.user.role === 'DRIVER';
+    byId('pfDriverFields').classList.toggle('hidden', !isDriver);
+    byId('pfLicense').value = profileState.user.license_number || '';
+    byId('pfLicenseExpiry').value = profileState.user.license_expiry || '';
+  }
+
+  function applyProfileUpdate(user) {
+    if (!user) return;
+    setSession({ user: user, role: user.role });
+    renderProfileForm(user);
+    if (profileState.opts && typeof profileState.opts.onUpdated === 'function') profileState.opts.onUpdated(user);
+  }
+
+  async function openProfile(opts) {
+    profileState.opts = opts || {};
+    const overlay = ensureProfileModal();
+    ['pfMsgData', 'pfMsgPass'].forEach((id) => { const el = document.getElementById(id); if (el) hideProfileMsg(el); });
+    ['pfCurrentPass', 'pfNewPass', 'pfConfirmPass'].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ''; });
+    renderProfileForm((opts && opts.user) || getUser() || {});
+    openOverlay(overlay);
+    const r = await api('/auth/me');
+    if (r.ok && r.data.user && profileState.user && r.data.user.id === profileState.user.id) applyProfileUpdate(r.data.user);
+  }
+
   window.Fleet = {
     KEYS, icon, esc, fmtInt, fmtKm, fmtKmExact, fmtBRL, fmtMin, fmtDate, fmtDateTime, fmtTime, parseDate,
-    initials, roleLabel, debounce, sleep,
+    initials, applyAvatar, roleLabel, debounce, sleep, openProfile,
     getToken, getRole, getUser, setSession, clearSession, decodeJwt, tokenExp,
     api, refreshSession, scheduleRefresh, stopRefreshLoop, ensureFreshSession, onUnauthorized,
     applyTheme, setTheme, toggleTheme, initTheme,

@@ -144,7 +144,10 @@ html.dark .sidebar { background: linear-gradient(180deg, #04121b 0%, #071c28 100
 .topbar-crumb { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
 .topbar h1 { font-size: 18px; font-weight: 750; letter-spacing: -.03em; }
 .topbar-right { display: flex; align-items: center; gap: 10px; }
-.user-chip { display: flex; align-items: center; gap: 10px; padding: 5px 12px 5px 5px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); box-shadow: var(--shadow-xs); }
+.user-chip { display: flex; align-items: center; gap: 10px; padding: 5px 10px 5px 5px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); box-shadow: var(--shadow-xs); cursor: pointer; transition: border-color var(--ease), box-shadow var(--ease); }
+.user-chip:hover { border-color: var(--accent); box-shadow: var(--shadow-sm); }
+.user-chip-chev { color: var(--muted); margin-left: -3px; }
+.user-chip[aria-expanded="true"] { border-color: var(--accent); box-shadow: var(--ring); }
 .user-chip-copy { display: flex; flex-direction: column; line-height: 1.2; }
 .user-chip-copy strong { font-size: 12.5px; font-weight: 700; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-chip-copy span { font-size: 10.5px; color: var(--muted); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }

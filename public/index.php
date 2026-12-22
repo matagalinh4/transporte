@@ -10,6 +10,7 @@ require __DIR__ . '/../src/Jwt.php';
 require __DIR__ . '/../src/Auth.php';
 require __DIR__ . '/../src/Inspection.php';
 require __DIR__ . '/../src/controllers/AuthController.php';
+require __DIR__ . '/../src/controllers/ProfileController.php';
 require __DIR__ . '/../src/controllers/TripController.php';
 require __DIR__ . '/../src/controllers/ChecklistController.php';
 require __DIR__ . '/../src/controllers/OccurrenceController.php';
@@ -58,13 +59,17 @@ if ($isMultipart) {
 if ($method === 'GET' && $path === '/health') {
     $db = false;
     try { Database::pdo()->query('SELECT 1'); $db = true; } catch (Throwable $e) {}
-    echo json_encode(['ok' => true, 'db' => $db, 'version' => '2.2.5']);
+    echo json_encode(['ok' => true, 'db' => $db, 'version' => '2.2.6']);
     exit;
 }
 if ($method === 'POST' && $path === '/auth/register')      { AuthController::register($body); exit; }
 if ($method === 'POST' && $path === '/auth/login')         { AuthController::login($body); exit; }
 if ($method === 'POST' && $path === '/auth/refresh')       { AuthController::refresh(); exit; }
 if ($method === 'GET'  && $path === '/auth/me')            { AuthController::me(); exit; }
+if ($method === 'PATCH' && $path === '/profile')           { ProfileController::update($body); exit; }
+if ($method === 'POST' && $path === '/profile/photo')      { ProfileController::uploadPhoto(); exit; }
+if ($method === 'DELETE' && $path === '/profile/photo')    { ProfileController::removePhoto(); exit; }
+if ($method === 'POST' && $path === '/profile/password')   { ProfileController::changePassword($body); exit; }
 if ($method === 'GET'  && $path === '/vehicles')           { VehicleController::list(); exit; }
 if ($method === 'POST' && $path === '/vehicles')           { VehicleController::create($body); exit; }
 if ($method === 'GET'  && $path === '/vehicles/available') { VehicleController::available(); exit; }

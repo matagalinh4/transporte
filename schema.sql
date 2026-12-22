@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
   role            ENUM('ADMIN','DRIVER','REVIEWER') NOT NULL,
   status          ENUM('PENDING','ACTIVE','INACTIVE') NOT NULL DEFAULT 'PENDING',
   activity_status ENUM('ATIVO','EM_ATIVIDADE','FOLGA','FERIAS_AFASTAMENTO','IMPEDIDO','SUSPENSO') NOT NULL DEFAULT 'ATIVO',
+  avatar_path     VARCHAR(255) NULL,
   license_number  VARCHAR(30) NULL,
   license_expiry  DATE NULL,
   approved_by_id  CHAR(36) NULL,

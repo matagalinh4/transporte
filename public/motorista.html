@@ -7,8 +7,8 @@
 <title>Frota — Motorista</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230c8a92'/%3E%3Cpath d='M14 40h5V22H11v18h3Zm4 0h10V22H18v18Zm22 0h4a2 2 0 0 0 2-2v-5l-6-6h-7v13h3m-1 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm10 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script>try{if(localStorage.getItem('fleet_theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
-<link rel="stylesheet" href="/assets/css/base.css?v=2.2.5">
-<link rel="stylesheet" href="/assets/css/driver.css?v=2.2.5">
+<link rel="stylesheet" href="/assets/css/base.css?v=2.2.6">
+<link rel="stylesheet" href="/assets/css/driver.css?v=2.2.6">
 </head>
 <body class="driver">
 
@@ -104,7 +104,22 @@
       <button class="btn btn-secondary btn-icon" id="menuBtn" type="button" aria-label="Abrir menu">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
       </button>
-      <div class="drv-topbar-title"><strong>Minha jornada</strong><span id="userLine">—</span></div>
+      <div class="user-menu-wrap drv-user-wrap">
+        <button class="drv-user-btn" id="driverUserBtn" type="button" aria-haspopup="true" aria-expanded="false" title="Conta do usuário">
+          <span class="avatar driver-top-avatar" id="driverAvatar">M</span>
+          <span class="drv-topbar-title"><strong>Minha jornada</strong><span id="userLine">—</span></span>
+          <svg class="i i-sm user-chip-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="user-menu hidden" id="driverUserMenu" role="menu">
+          <div class="um-head"><strong id="driverMenuName">Motorista</strong><span id="driverMenuEmail"></span></div>
+          <button class="um-item" type="button" data-user-action="profile" role="menuitem">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> Perfil
+          </button>
+          <button class="um-item danger" type="button" data-user-action="logout" role="menuitem">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg> Sair
+          </button>
+        </div>
+      </div>
       <button class="btn btn-secondary btn-icon theme-toggle" type="button" data-theme-toggle aria-label="Alternar tema">
         <svg class="i moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
         <svg class="i sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
@@ -187,7 +202,7 @@
 
   <div id="toastRoot" class="toast-container" aria-live="polite"></div>
 
-  <script src="/assets/js/core.js?v=2.2.5"></script>
-  <script src="/assets/js/driver.js?v=2.2.5"></script>
+  <script src="/assets/js/core.js?v=2.2.6"></script>
+  <script src="/assets/js/driver.js?v=2.2.6"></script>
 </body>
 </html>

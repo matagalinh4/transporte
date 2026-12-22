@@ -14,7 +14,7 @@ class Auth {
         $payload = Jwt::decode(substr($hdr, 7), (string)Config::get('jwt_secret'));
         if (!$payload) return null;
 
-        $st = Database::pdo()->prepare('SELECT role, status, activity_status, name, email, phone, license_number, license_expiry FROM users WHERE id = ?');
+        $st = Database::pdo()->prepare('SELECT role, status, activity_status, name, email, phone, license_number, license_expiry, avatar_path FROM users WHERE id = ?');
         $st->execute([$payload['sub']]);
         $user = $st->fetch();
         if (!$user || $user['status'] !== 'ACTIVE') return null;
@@ -26,6 +26,7 @@ class Auth {
         $payload['license_number'] = $user['license_number'];
         $payload['license_expiry'] = $user['license_expiry'];
         $payload['activity_status'] = $user['activity_status'] ?? 'ATIVO';
+        $payload['avatar_path'] = $user['avatar_path'] ?? null;
         return $payload;
     }
 

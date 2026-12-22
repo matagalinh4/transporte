@@ -41,6 +41,7 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 │       ├── ReviewerController.php  # fila de manutenção, inspeção, validação, liberação
 │       ├── DriverController.php    # listar/aprovar/rejeitar/reativar motoristas (CNH, multas)
 │       ├── UserController.php      # cadastro/edição de motoristas e revisores (CNH/validade)
+│       ├── ProfileController.php   # perfil do usuário: dados, foto (avatar) e troca de senha
 │       ├── OccurrenceController.php# ocorrências com upload de fotos/vídeos e resolução
 │       ├── FineController.php      # multas (data, hora, local) e ciência do motorista
 │       ├── RouteController.php     # rotas determinadas pelo administrativo ao motorista
@@ -59,7 +60,8 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 │   ├── 003_trip_route_info.sql     # Distância da rota e horários de saída/retorno na viagem
 │   ├── 004_routes_details.sql      # Percurso e horários previstos na rota determinada
 │   ├── 005_routes_schedule.sql     # Percurso total (km) e data/hora previstas na rota
-│   └── 006_driver_status.sql       # Status de atividade do motorista + histórico (embasamento)
+│   ├── 006_driver_status.sql       # Status de atividade do motorista + histórico (embasamento)
+│   └── 007_profile_photo.sql       # Foto de perfil (avatar) do usuário
 ├── schema.sql                  # Esquema completo (inclui inspections e índices)
 ├── dev-router.php              # Roteador para o servidor embutido do PHP
 ├── setup-wsl.sh / start-wsl.sh # Instalação/execução local em Ubuntu/WSL
@@ -133,7 +135,11 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 | POST | `/auth/register` | público | Cadastro de motorista (status `PENDING`) |
 | POST | `/auth/login` | público | Login; retorna token, validade e dados do usuário (5 tentativas/10 min por IP+e-mail) |
 | POST | `/auth/refresh` | autenticado | Renova o token de usuário ativo |
-| GET | `/auth/me` | autenticado | Usuário atual |
+| GET | `/auth/me` | autenticado | Usuário atual (inclui `avatar_path`, validade da CNH e status de atividade) |
+| PATCH | `/profile` | autenticado | Atualiza os próprios dados (`name`, `email`, `phone`; motorista: `license_number`, `license_expiry`) |
+| POST | `/profile/photo` | autenticado | Envia foto de perfil (`multipart/form-data`, campo `photo`, até 5 MB; JPG/PNG/WEBP/GIF) |
+| DELETE | `/profile/photo` | autenticado | Remove a foto de perfil |
+| POST | `/profile/password` | autenticado | Troca a própria senha (`current_password`, `new_password`) |
 | GET | `/vehicles` | ADMIN, REVIEWER | Lista com último motorista/revisor e última localização |
 | POST | `/vehicles` | ADMIN | Cadastro (valida placa, ano, hodômetro e intervalo de revisão) |
 | PATCH | `/vehicles/{id}` | ADMIN | Edição (bloqueia mudança de hodômetro em rota) |
@@ -182,6 +188,11 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
   com cronômetro, mapa e compartilhamento de localização a cada 45 s, além de cadastro próprio.
 - **Feedback consistente**: toasts, diálogos de confirmação, estados vazios, spinners, foco visível,
   fechamento por Escape/clique no fundo e respeito a `prefers-reduced-motion`.
+- **Menu do usuário (Perfil / Sair)**: clicar no usuário atual no topo (painel ou área do motorista)
+  abre um menu com **Perfil** e **Sair**. O Perfil permite **mudar a foto** (JPG/PNG/WEBP/GIF até
+  5 MB, exibida no topo, sidebar e drawer), **corrigir dados** (nome, e-mail, telefone; motorista
+  também CNH e validade) e **mudar senha** (senha atual + nova com confirmação). O e-mail é validado
+  e não pode repetir outro usuário.
 - **Sessão**: renovação automática do JWT antes de expirar e redirecionamento para login se a conta
   for desativada.
 
@@ -247,15 +258,17 @@ mysql -u fleet_app -p fleet < migrations/003_trip_route_info.sql
 mysql -u fleet_app -p fleet < migrations/004_routes_details.sql
 mysql -u fleet_app -p fleet < migrations/005_routes_schedule.sql
 mysql -u fleet_app -p fleet < migrations/006_driver_status.sql
+mysql -u fleet_app -p fleet < migrations/007_profile_photo.sql
 ```
 
-As seis migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
+As sete migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
 tabelas `occurrences`, `occurrence_media`, `fines` e `routes`; a `003` adiciona em `trips` as colunas
 opcionais `route_distance_km`, `departure_time` e `return_time`; a `004` adiciona em `routes` as colunas
 opcionais `route_path`, `departure_time` e `return_time`; a `005` adiciona em `routes`
 `total_distance_km`, `planned_departure_at` e `planned_return_at` (percurso total em km e data/hora
 previstas de saída e retorno); a `006` adiciona `users.activity_status` (padrão `ATIVO`) e a tabela
-`driver_status_history` com motivo, período, observações e autor de cada alteração de status. Publique PHP, HTML e a pasta `assets`
+`driver_status_history` com motivo, período, observações e autor de cada alteração de status; a `007`
+adiciona `users.avatar_path` (foto de perfil, armazenada em `public/uploads/avatars`). Publique PHP, HTML e a pasta `assets`
 juntos, garanta que `public/uploads` seja gravável pelo Apache (ex.: `chown www-data` / `chmod 775`)
 e atualize a página que estiver aberta. Em instalações Docker, o `deploy/install-vps.sh` já ajusta a
 permissão e o `deploy/Dockerfile` eleva os limites de upload (`deploy/uploads.ini`). Os índices

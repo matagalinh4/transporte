@@ -156,6 +156,7 @@
     state.routes = []; state.routesLoaded = false; state.occurrences = []; state.occurrencesLoaded = false; state.overview = null;
     state.editingId = null; state.inspectId = null; state.checkup = {}; state.inspectNotes = '';
     state.reportsInited = false; state.activeReport = 'summary'; state.entityCache = {};
+    closeUserMenu();
     closeSidebar();
     showLogin();
     if (nextIntent === 'ADMIN' || nextIntent === 'REVIEWER') chooseRole(nextIntent);
@@ -183,9 +184,22 @@
     $('userName').textContent = name;
     $('sideUserName').textContent = name;
     $('sideUserEmail').textContent = user.email || '';
-    $('userAvatar').textContent = F.initials(name);
-    $('sideAvatar').textContent = F.initials(name);
+    if ($('userMenuName')) $('userMenuName').textContent = name;
+    if ($('userMenuEmail')) $('userMenuEmail').textContent = user.email || '';
+    F.applyAvatar($('userAvatar'), user);
+    F.applyAvatar($('sideAvatar'), user);
     $('roleTag').textContent = F.roleLabel(state.role);
+  }
+
+  function openUserMenu() {
+    $('userMenu').classList.remove('hidden');
+    $('userMenuBtn').setAttribute('aria-expanded', 'true');
+  }
+  function closeUserMenu() {
+    const menu = $('userMenu');
+    if (!menu) return;
+    menu.classList.add('hidden');
+    $('userMenuBtn').setAttribute('aria-expanded', 'false');
   }
 
   function enterApp() {
@@ -1716,6 +1730,32 @@
       input.type = input.type === 'password' ? 'text' : 'password';
       updatePeekIcon();
     });
+
+    // menu do usuário (Perfil / Sair)
+    $('userMenuBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      if ($('userMenu').classList.contains('hidden')) openUserMenu(); else closeUserMenu();
+    });
+    $('userMenu').addEventListener('click', (e) => {
+      const item = e.target.closest('[data-user-action]');
+      if (!item) return;
+      const action = item.getAttribute('data-user-action');
+      closeUserMenu();
+      if (action === 'profile') {
+        F.openProfile({
+          user: state.user || F.getUser(),
+          onUpdated: (user) => {
+            state.user = user;
+            applyRoleVisibility();
+            if (state.tab === 'drivers') loadDrivers();
+          }
+        });
+      } else if (action === 'logout') {
+        logout();
+      }
+    });
+    document.addEventListener('click', (e) => { if (!e.target.closest('#userMenuWrap')) closeUserMenu(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeUserMenu(); });
 
     // sidebar / navegação
     $('menuBtn').addEventListener('click', openSidebar);
