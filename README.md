@@ -55,7 +55,8 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 ├── cron/tick.php               # Bloqueia veículos disponíveis com revisão vencida (CLI)
 ├── migrations/
 │   ├── 001_create_inspections.sql  # Tabela de inspeções para instalações antigas
-│   └── 002_features.sql            # Ocorrências/mídias, multas e rotas (idempotente)
+│   ├── 002_features.sql            # Ocorrências/mídias, multas e rotas (idempotente)
+│   └── 003_trip_route_info.sql     # Distância da rota e horários de saída/retorno na viagem
 ├── schema.sql                  # Esquema completo (inclui inspections e índices)
 ├── dev-router.php              # Roteador para o servidor embutido do PHP
 ├── setup-wsl.sh / start-wsl.sh # Instalação/execução local em Ubuntu/WSL
@@ -94,6 +95,15 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
   motorista ativo. O motorista vê a rota na área dele; ao fazer check-in a rota pendente mais antiga é
   vinculada à viagem automaticamente, aparecendo em rota, e é concluída no checklist de retorno (ou
   devolvida se a saída for reprovada).
+- **Dados da rota em “Em rota” (opcionais)**: o motorista informa a **distância da rota (km)** e os
+  **horários de saída e retorno** (HH:MM) na tela “Em rota” (botão “Salvar dados da rota”) e também no
+  checklist de retorno; se ficar em branco, os relatórios usam os horários reais de início/término.
+- **Relatórios de motoristas por horário e quilometragem**: novos relatórios **“Ranking de
+  quilometragem”** (motoristas ordenados por km rodados, com distância das rotas, média por viagem e
+  gráfico dos maiores) e **“Motoristas por horário”** (viagens por horário de saída, com saída, retorno,
+  km rodados e distância da rota, gráfico por hora e filtro de período). Exportação CSV e impressão
+  funcionam para ambos; os relatórios “Todos os motoristas” e “Motoristas (detalhe)” também exibem a
+  distância das rotas e horários.
 
 ### API (JSON, autenticação `Authorization: Bearer <token>`)
 
@@ -112,7 +122,8 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 | GET | `/trips/active` | DRIVER | Viagem ativa e se já houve checklist de saída |
 | POST | `/trips/check-in` | DRIVER | Inicia viagem (transacional, serializado por motorista) |
 | POST | `/trips/{id}/location` | DRIVER | Registra latitude/longitude/velocidade da viagem ativa |
-| POST | `/trips/{id}/checklist` | DRIVER | Checklist `DEPARTURE` ou `RETURN` |
+| PATCH | `/trips/{id}/route-info` | DRIVER | Salva dados opcionais da rota: `routeDistanceKm`, `departureTime` (HH:MM), `returnTime` (HH:MM) |
+| POST | `/trips/{id}/checklist` | DRIVER | Checklist `DEPARTURE` ou `RETURN` (no retorno aceita os mesmos campos opcionais de rota) |
 | GET | `/drivers` | ADMIN | Lista motoristas |
 | PATCH | `/drivers/{id}/approve` \| `reject` | ADMIN | Aprovar/reativar ou rejeitar/desativar |
 | GET/POST | `/users?role=DRIVER\|REVIEWER` · `/users` | ADMIN | Consultar/cadastrar usuários |
@@ -129,7 +140,7 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 | GET | `/routes/my` | DRIVER | Rotas determinadas pendentes do motorista |
 | PATCH | `/routes/{id}/cancel` | ADMIN | Cancela rota ainda não iniciada |
 | GET | `/dashboard/overview` | ADMIN, REVIEWER | Panorama: em movimento, parado com carro, sem carro, carros sem motorista |
-| GET | `/reports/{tipo}` | ADMIN | Relatórios: `summary`, `by-driver`, `by-vehicle`, `by-hour`, `by-day`, `by-week`, `by-month`, `revisions`, `driver-vehicle`, `driver-detail`, `vehicle-detail`, `reviewer-detail` |
+| GET | `/reports/{tipo}` | ADMIN | Relatórios: `summary`, `by-driver`, `driver-ranking` (mais km), `driver-hours` (motoristas por horário), `by-vehicle`, `by-hour`, `by-day`, `by-week`, `by-month`, `revisions`, `driver-vehicle`, `driver-detail`, `vehicle-detail`, `reviewer-detail` |
 
 ---
 
@@ -208,10 +219,12 @@ Faça backup do banco e aplique a migração da tabela de inspeções, se ainda 
 ```sh
 mysql -u fleet_app -p fleet < migrations/001_create_inspections.sql
 mysql -u fleet_app -p fleet < migrations/002_features.sql
+mysql -u fleet_app -p fleet < migrations/003_trip_route_info.sql
 ```
 
-As duas migrações usam `CREATE TABLE IF NOT EXISTS` e podem ser reaplicadas. A `002` adiciona as
-tabelas `occurrences`, `occurrence_media`, `fines` e `routes`. Publique PHP, HTML e a pasta `assets`
+As três migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
+tabelas `occurrences`, `occurrence_media`, `fines` e `routes`; a `003` adiciona em `trips` as colunas
+opcionais `route_distance_km`, `departure_time` e `return_time`. Publique PHP, HTML e a pasta `assets`
 juntos, garanta que `public/uploads` seja gravável pelo Apache (ex.: `chown www-data` / `chmod 775`)
 e atualize a página que estiver aberta. Em instalações Docker, o `deploy/install-vps.sh` já ajusta a
 permissão e o `deploy/Dockerfile` eleva os limites de upload (`deploy/uploads.ini`). Os índices

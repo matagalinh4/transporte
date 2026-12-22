@@ -24,6 +24,8 @@ class ReportController {
         switch ($type) {
             case 'summary':        self::summary($pdo, $q); break;
             case 'by-driver':      self::byDriver($pdo, $q); break;
+            case 'driver-ranking': self::driverRanking($pdo, $q); break;
+            case 'driver-hours':   self::driverHours($pdo, $q); break;
             case 'by-vehicle':     self::byVehicle($pdo, $q); break;
             case 'by-hour':        self::byHour($pdo, $q); break;
             case 'by-day':         self::byDay($pdo, $q); break;
@@ -80,6 +82,7 @@ class ReportController {
         $sql = "SELECT u.id, u.name,
                        COUNT(t.id) trips,
                        COALESCE(SUM(CASE WHEN t.status='COMPLETED' THEN t.end_odometer-t.start_odometer END),0) km,
+                       COALESCE(SUM(CASE WHEN t.status='COMPLETED' THEN COALESCE(t.route_distance_km,0) END),0) route_km,
                        COALESCE(SUM(CASE WHEN t.status='COMPLETED' THEN TIMESTAMPDIFF(MINUTE,t.started_at,t.ended_at) END),0) minutes,
                        MAX(t.started_at) last_trip
                   FROM users u
@@ -89,6 +92,70 @@ class ReportController {
                  ORDER BY trips DESC, km DESC";
         $st = $pdo->prepare($sql); $st->execute($p);
         echo json_encode(['type' => 'by-driver', 'rows' => $st->fetchAll()]);
+    }
+
+    /** Ranking de motoristas por quilometragem (maior km rodados no período). */
+    private static function driverRanking(PDO $pdo, array $q): void {
+        [$and, $p] = self::andRange($q, 't.started_at');
+        $sql = "SELECT u.id, u.name,
+                       COUNT(t.id) trips,
+                       COALESCE(SUM(CASE WHEN t.status='COMPLETED' THEN t.end_odometer-t.start_odometer END),0) km,
+                       COALESCE(SUM(CASE WHEN t.status='COMPLETED' THEN COALESCE(t.route_distance_km,0) END),0) route_km,
+                       COALESCE(SUM(CASE WHEN t.status='COMPLETED' THEN TIMESTAMPDIFF(MINUTE,t.started_at,t.ended_at) END),0) minutes,
+                       MAX(t.started_at) last_trip
+                  FROM users u
+                  LEFT JOIN trips t ON t.driver_id = u.id" . $and . "
+                 WHERE u.role='DRIVER'
+                 GROUP BY u.id, u.name
+                HAVING trips > 0
+                 ORDER BY km DESC, route_km DESC, trips DESC, u.name, u.id";
+        $st = $pdo->prepare($sql);
+        $st->execute($p);
+        $rows = $st->fetchAll();
+        $tot = ['drivers' => count($rows), 'trips' => 0, 'km' => 0.0, 'route_km' => 0.0, 'minutes' => 0];
+        foreach ($rows as &$r) {
+            $trips = (int)$r['trips'];
+            $r['avg_km'] = $trips > 0 ? round(((float)$r['km']) / $trips, 1) : 0;
+            $tot['trips'] += $trips;
+            $tot['km'] += (float)$r['km'];
+            $tot['route_km'] += (float)$r['route_km'];
+            $tot['minutes'] += (int)$r['minutes'];
+        }
+        unset($r);
+        echo json_encode(['type' => 'driver-ranking', 'rows' => $rows, 'totals' => $tot]);
+    }
+
+    /** Relatório de motoristas por horário: viagens com horário de saída/retorno e distâncias. */
+    private static function driverHours(PDO $pdo, array $q): void {
+        [$w, $p] = self::whereRange($q, 't.started_at');
+        $sql = "SELECT t.id, u.name AS driver, DATE(t.started_at) AS trip_date,
+                       COALESCE(TIME_FORMAT(t.departure_time, '%H:%i'), TIME_FORMAT(t.started_at, '%H:%i')) AS departure_time,
+                       CASE WHEN t.return_time IS NOT NULL THEN TIME_FORMAT(t.return_time, '%H:%i')
+                            WHEN t.ended_at IS NOT NULL THEN TIME_FORMAT(t.ended_at, '%H:%i') END AS return_time,
+                       v.plate, v.model, t.status,
+                       CASE WHEN t.status='COMPLETED' THEN t.end_odometer-t.start_odometer END AS km,
+                       t.route_distance_km,
+                       CASE WHEN t.status='COMPLETED' THEN TIMESTAMPDIFF(MINUTE,t.started_at,t.ended_at) END AS minutes
+                  FROM trips t
+                  JOIN users u ON u.id = t.driver_id
+                  JOIN vehicles v ON v.id = t.vehicle_id" . $w . "
+                 ORDER BY u.name ASC, t.started_at DESC
+                 LIMIT 300";
+        $st = $pdo->prepare($sql);
+        $st->execute($p);
+        $rows = $st->fetchAll();
+        $byHourMap = array_fill(0, 24, 0);
+        $tot = ['trips' => count($rows), 'km' => 0.0, 'route_km' => 0.0, 'minutes' => 0];
+        foreach ($rows as $r) {
+            $h = (int)substr((string)$r['departure_time'], 0, 2);
+            if ($h >= 0 && $h < 24) $byHourMap[$h]++;
+            $tot['km'] += (float)($r['km'] ?? 0);
+            $tot['route_km'] += (float)($r['route_distance_km'] ?? 0);
+            $tot['minutes'] += (int)($r['minutes'] ?? 0);
+        }
+        $byHour = [];
+        for ($h = 0; $h < 24; $h++) $byHour[] = ['hour' => sprintf('%02d:00', $h), 'trips' => $byHourMap[$h]];
+        echo json_encode(['type' => 'driver-hours', 'rows' => $rows, 'byHour' => $byHour, 'totals' => $tot]);
     }
 
     private static function byVehicle(PDO $pdo, array $q): void {
@@ -196,14 +263,26 @@ class ReportController {
         [$and, $p] = self::andRange($q, 't.started_at');
         $st = $pdo->prepare(
             "SELECT t.id, v.plate, v.model, t.status, t.started_at, t.ended_at, t.start_odometer, t.end_odometer,
+                    t.route_distance_km,
+                    COALESCE(TIME_FORMAT(t.departure_time, '%H:%i'), TIME_FORMAT(t.started_at, '%H:%i')) AS departure_time,
+                    CASE WHEN t.return_time IS NOT NULL THEN TIME_FORMAT(t.return_time, '%H:%i')
+                         WHEN t.ended_at IS NOT NULL THEN TIME_FORMAT(t.ended_at, '%H:%i') END AS return_time,
                     CASE WHEN t.status='COMPLETED' THEN t.end_odometer-t.start_odometer END km,
                     CASE WHEN t.status='COMPLETED' THEN TIMESTAMPDIFF(MINUTE,t.started_at,t.ended_at) END minutes
                FROM trips t JOIN vehicles v ON v.id=t.vehicle_id
               WHERE t.driver_id=?" . $and . " ORDER BY t.started_at DESC LIMIT 200");
         $st->execute(array_merge([$id], $p));
         $trips = $st->fetchAll();
-        $tot = ['trips' => 0, 'completed' => 0, 'km' => 0, 'minutes' => 0];
-        foreach ($trips as $t) { $tot['trips']++; if ($t['status'] === 'COMPLETED') { $tot['completed']++; $tot['km'] += (int)$t['km']; $tot['minutes'] += (int)$t['minutes']; } }
+        $tot = ['trips' => 0, 'completed' => 0, 'km' => 0, 'route_km' => 0, 'minutes' => 0];
+        foreach ($trips as $t) {
+            $tot['trips']++;
+            if ($t['status'] === 'COMPLETED') {
+                $tot['completed']++;
+                $tot['km'] += (int)$t['km'];
+                $tot['route_km'] += (float)($t['route_distance_km'] ?? 0);
+                $tot['minutes'] += (int)$t['minutes'];
+            }
+        }
         echo json_encode(['type' => 'driver-detail', 'driver' => $driver, 'trips' => $trips, 'totals' => $tot]);
     }
 

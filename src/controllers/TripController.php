@@ -58,6 +58,9 @@ class TripController {
         $pdo = Database::pdo();
         $st = $pdo->prepare(
             "SELECT t.id, t.vehicle_id, t.start_odometer, t.started_at,
+                    t.route_distance_km,
+                    TIME_FORMAT(t.departure_time, '%H:%i') AS departure_time,
+                    TIME_FORMAT(t.return_time, '%H:%i') AS return_time,
                     v.plate, v.brand, v.model, v.current_odometer,
                     r.id AS route_id, r.title AS route_title, r.origin AS route_origin,
                     r.destination AS route_destination, r.notes AS route_notes
@@ -109,5 +112,82 @@ class TripController {
             ->execute([$trip['vehicle_id'], round($lat, 7), round($lng, 7), $speed]);
         http_response_code(201);
         echo json_encode(['ok' => true]);
+    }
+
+    /**
+     * Salva os dados opcionais da rota informados pelo motorista durante a viagem:
+     * distância da rota (km), horário de saída e horário de retorno (HH:MM).
+     */
+    public static function updateRouteInfo(string $tripId, array $b): void {
+        $u = Auth::requireRole('DRIVER');
+        $pdo = Database::pdo();
+        $st = $pdo->prepare(
+            "SELECT id, driver_id, status, route_distance_km,
+                    TIME_FORMAT(departure_time, '%H:%i') AS departure_time,
+                    TIME_FORMAT(return_time, '%H:%i') AS return_time
+               FROM trips WHERE id = ?"
+        );
+        $st->execute([$tripId]);
+        $trip = $st->fetch();
+        if (!$trip) { http_response_code(404); echo json_encode(['error' => 'Viagem não encontrada']); return; }
+        if ($trip['driver_id'] !== $u['sub']) { http_response_code(403); echo json_encode(['error' => 'Esta viagem não é sua']); return; }
+        if ($trip['status'] !== 'ACTIVE') { http_response_code(409); echo json_encode(['error' => 'A viagem não está ativa']); return; }
+
+        $rf = self::normalizeRouteFields($b, $trip);
+        if (isset($rf['error'])) { http_response_code(422); echo json_encode(['error' => $rf['error']]); return; }
+
+        $pdo->prepare('UPDATE trips SET route_distance_km = ?, departure_time = ?, return_time = ? WHERE id = ?')
+            ->execute([$rf['routeDistanceKm'], $rf['departureTime'], $rf['returnTime'], $tripId]);
+
+        echo json_encode([
+            'id' => $tripId,
+            'route_distance_km' => $rf['routeDistanceKm'],
+            'departure_time' => $rf['departureTime'] !== null ? substr($rf['departureTime'], 0, 5) : null,
+            'return_time' => $rf['returnTime'] !== null ? substr($rf['returnTime'], 0, 5) : null,
+        ]);
+    }
+
+    /**
+     * Normaliza/valida os campos opcionais da rota. Campos ausentes mantêm o valor atual;
+     * campos vazios/null limpam o valor.
+     *
+     * @return array{routeDistanceKm: ?float, departureTime: ?string, returnTime: ?string}|array{error: string}
+     */
+    public static function normalizeRouteFields(array $b, array $cur): array {
+        $dist = isset($cur['route_distance_km']) && $cur['route_distance_km'] !== null ? (float)$cur['route_distance_km'] : null;
+        $dep  = isset($cur['departure_time']) && $cur['departure_time'] !== null && $cur['departure_time'] !== '' ? substr((string)$cur['departure_time'], 0, 5) : null;
+        $ret  = isset($cur['return_time']) && $cur['return_time'] !== null && $cur['return_time'] !== '' ? substr((string)$cur['return_time'], 0, 5) : null;
+
+        if (array_key_exists('routeDistanceKm', $b)) {
+            $v = $b['routeDistanceKm'];
+            if ($v === null || $v === '') {
+                $dist = null;
+            } elseif (!is_numeric($v) || (float)$v < 0 || (float)$v > 100000) {
+                return ['error' => 'Distância da rota inválida (use um valor entre 0 e 100.000 km)'];
+            } else {
+                $dist = round((float)$v, 2);
+            }
+        }
+        if (array_key_exists('departureTime', $b)) {
+            $v = $b['departureTime'];
+            if ($v === null || $v === '') {
+                $dep = null;
+            } elseif (!Validate::timeHm($v)) {
+                return ['error' => 'Horário de saída inválido (use HH:MM)'];
+            } else {
+                $dep = $v;
+            }
+        }
+        if (array_key_exists('returnTime', $b)) {
+            $v = $b['returnTime'];
+            if ($v === null || $v === '') {
+                $ret = null;
+            } elseif (!Validate::timeHm($v)) {
+                return ['error' => 'Horário de retorno inválido (use HH:MM)'];
+            } else {
+                $ret = $v;
+            }
+        }
+        return ['routeDistanceKm' => $dist, 'departureTime' => $dep, 'returnTime' => $ret];
     }
 }

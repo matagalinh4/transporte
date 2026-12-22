@@ -361,8 +361,23 @@
     }
 
     html += '<div class="drv-field"><label for="notes">Observações (opcional)</label>' +
-      '<textarea id="notes" maxlength="1000" placeholder="Ex.: arranhão na porta direita"></textarea></div>' +
-      '<div id="chkMsg" class="alert hidden" role="alert"></div>' +
+      '<textarea id="notes" maxlength="1000" placeholder="Ex.: arranhão na porta direita"></textarea></div>';
+
+    if (isReturn) {
+      const rd = trip.route_distance_km != null ? String(trip.route_distance_km) : '';
+      const dep = trip.departure_time ? String(trip.departure_time).slice(0, 5) : '';
+      const ret = trip.return_time ? String(trip.return_time).slice(0, 5) : '';
+      html += '<div class="route-data"><div class="rd-title">' + icon('route') + ' Dados da rota <span>(opcional)</span></div>' +
+        '<div class="rd-grid">' +
+          '<div class="drv-field"><label for="endRouteDistance">Distância da rota (km)</label><input type="number" id="endRouteDistance" step="0.1" min="0" inputmode="decimal" value="' + esc(rd) + '" placeholder="Ex.: 120,5"></div>' +
+          '<div class="drv-field"><label for="endDeparture">Horário de saída</label><input type="time" id="endDeparture" value="' + esc(dep) + '"></div>' +
+          '<div class="drv-field"><label for="endReturn">Horário de retorno</label><input type="time" id="endReturn" value="' + esc(ret) + '"></div>' +
+        '</div>' +
+        '<div class="field-hint">Opcional — se ficar em branco, o relatório usa os horários reais de início e término.</div>' +
+      '</div>';
+    }
+
+    html += '<div id="chkMsg" class="alert hidden" role="alert"></div>' +
       '<div class="drv-actions" style="margin-top:16px">' +
         '<button class="btn btn-lg btn-block" id="submitChk" type="button">' + icon(isReturn ? 'check-circle' : 'route') + ' ' + (isReturn ? 'Finalizar rota' : 'Confirmar saída') + '</button>' +
         '<button class="btn btn-secondary btn-lg btn-block" id="reportIssueBtn" type="button">' + icon('alert-triangle') + ' Relatar problema</button>' +
@@ -397,6 +412,16 @@
       if (raw === '' || !Number.isInteger(endOdo) || endOdo < 0) { showAlert(m, 'Informe um odômetro final válido.'); return; }
       if (endOdo < state.minEndOdo) { showAlert(m, 'O odômetro final não pode ser menor que ' + F.fmtKm(state.minEndOdo) + '.'); return; }
       payload.endOdometer = endOdo;
+      const distRaw = ($('endRouteDistance') ? $('endRouteDistance').value : '').trim();
+      if (distRaw !== '') {
+        const n = Number(distRaw.replace(',', '.'));
+        if (!isFinite(n) || n < 0 || n > 100000) { showAlert(m, 'Distância da rota inválida (use um valor entre 0 e 100.000 km).'); return; }
+        payload.routeDistanceKm = Math.round(n * 100) / 100;
+      } else {
+        payload.routeDistanceKm = null;
+      }
+      payload.departureTime = ($('endDeparture') && $('endDeparture').value) || null;
+      payload.returnTime = ($('endReturn') && $('endReturn').value) || null;
     }
     setLoading(btn, true);
     const r = await api('/trips/' + trip.id + '/checklist', { method: 'POST', body: payload });
@@ -467,6 +492,30 @@
     );
   }
 
+  async function saveTripRouteInfo(trip, btn) {
+    const distRaw = ($('routeDistance') ? $('routeDistance').value : '').trim();
+    const dep = ($('routeDeparture') ? $('routeDeparture').value : '').trim();
+    const ret = ($('routeReturn') ? $('routeReturn').value : '').trim();
+    let dist = null;
+    if (distRaw !== '') {
+      const n = Number(distRaw.replace(',', '.'));
+      if (!isFinite(n) || n < 0 || n > 100000) { toast('Distância da rota inválida (0 a 100.000 km).', 'error'); return; }
+      dist = Math.round(n * 100) / 100;
+    }
+    setLoading(btn, true);
+    const r = await api('/trips/' + trip.id + '/route-info', { method: 'PATCH', body: { routeDistanceKm: dist, departureTime: dep || null, returnTime: ret || null } });
+    setLoading(btn, false);
+    if (r.status === 401) return;
+    if (!r.ok) { toast(r.data.error || 'Não foi possível salvar os dados da rota.', 'error'); return; }
+    trip.route_distance_km = r.data.route_distance_km;
+    trip.departure_time = r.data.departure_time;
+    trip.return_time = r.data.return_time;
+    if ($('routeDistance')) $('routeDistance').value = r.data.route_distance_km != null ? r.data.route_distance_km : '';
+    if ($('routeDeparture')) $('routeDeparture').value = r.data.departure_time || '';
+    if ($('routeReturn')) $('routeReturn').value = r.data.return_time || '';
+    toast('Dados da rota salvos.', 'success');
+  }
+
   function showInRoute(trip) {
     stopRouteTimers();
     const started = F.parseDate(trip.started_at);
@@ -481,6 +530,15 @@
         '<div class="ri-box"><div class="lbl">Tempo em rota</div><div class="val" id="elapsedTime">00:00</div></div>' +
         '<div class="ri-box"><div class="lbl">Odômetro inicial</div><div class="val">' + F.fmtKm(trip.start_odometer) + '</div></div>' +
       '</div>' +
+      '<div class="route-data"><div class="rd-title">' + icon('route') + ' Dados da rota <span>(opcional)</span></div>' +
+        '<div class="rd-grid">' +
+          '<div class="drv-field"><label for="routeDistance">Distância da rota (km)</label><input type="number" id="routeDistance" step="0.1" min="0" inputmode="decimal" value="' + esc(trip.route_distance_km != null ? trip.route_distance_km : '') + '" placeholder="Ex.: 120,5"></div>' +
+          '<div class="drv-field"><label for="routeDeparture">Horário de saída</label><input type="time" id="routeDeparture" value="' + esc(trip.departure_time ? String(trip.departure_time).slice(0, 5) : '') + '"></div>' +
+          '<div class="drv-field"><label for="routeReturn">Horário de retorno</label><input type="time" id="routeReturn" value="' + esc(trip.return_time ? String(trip.return_time).slice(0, 5) : '') + '"></div>' +
+        '</div>' +
+        '<div class="field-hint">Opcional — usado nos relatórios de motoristas por horário e quilometragem.</div>' +
+        '<button class="btn btn-secondary btn-block" id="saveRouteInfo" type="button">' + icon('check', 'i-sm') + ' Salvar dados da rota</button>' +
+      '</div>' +
       '<div class="mapbox">' +
         '<div class="maphead"><span class="lbl">' + icon('map-pin') + ' Localização atual</span><button class="btn btn-secondary" id="mapRefresh" type="button">' + icon('refresh', 'i-sm') + ' Atualizar</button></div>' +
         '<div class="mapstate" id="mapState">Obtendo sua localização…</div>' +
@@ -494,6 +552,7 @@
     $('finishBtn').addEventListener('click', () => showChecklist(trip, 'RETURN'));
     $('mapRefresh').addEventListener('click', () => locateDriver(trip));
     $('reportIssueBtn').addEventListener('click', () => openOccurrenceModal({ vehicleId: trip.vehicle_id, plate: trip.plate, tripId: trip.id }));
+    $('saveRouteInfo').addEventListener('click', (e) => saveTripRouteInfo(trip, e.currentTarget));
 
     const updateElapsed = () => {
       const el = $('elapsedTime');

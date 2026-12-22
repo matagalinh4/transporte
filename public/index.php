@@ -92,6 +92,7 @@ if ($method === 'PATCH' && count($seg) === 2 && $seg[0] === 'users')    { UserCo
 if ($method === 'GET'   && count($seg) === 3 && $seg[0] === 'vehicles'   && $seg[2] === 'inspection')  { ReviewerController::inspection($seg[1]); exit; }
 if ($method === 'POST'  && count($seg) === 3 && $seg[0] === 'trips'      && $seg[2] === 'checklist')   { ChecklistController::submit($seg[1], $body); exit; }
 if ($method === 'POST'  && count($seg) === 3 && $seg[0] === 'trips'      && $seg[2] === 'location')    { TripController::location($seg[1], $body); exit; }
+if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'trips'      && $seg[2] === 'route-info')  { TripController::updateRouteInfo($seg[1], $body); exit; }
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'checklists' && $seg[2] === 'validate')    { ReviewerController::validate($seg[1], $body); exit; }
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'vehicles'   && $seg[2] === 'release')     { ReviewerController::release($seg[1], $body); exit; }
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'vehicles'   && $seg[2] === 'inactivate')  { VehicleController::inactivate($seg[1]); exit; }

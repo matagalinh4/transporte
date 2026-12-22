@@ -30,6 +30,8 @@
   const REPORTS = [
     { k: 'summary', label: 'Resumo geral', icon: 'chart' },
     { k: 'by-driver', label: 'Todos os motoristas', icon: 'users' },
+    { k: 'driver-ranking', label: 'Ranking de quilometragem', icon: 'award' },
+    { k: 'driver-hours', label: 'Motoristas por horário', icon: 'clock' },
     { k: 'by-vehicle', label: 'Todos os veículos', icon: 'truck' },
     { k: 'period', label: 'Por período', icon: 'calendar', period: true },
     { k: 'revisions', label: 'Revisões', icon: 'shield' },
@@ -1325,7 +1327,46 @@
       return html;
     }
     if (d.type === 'by-driver') {
-      return repTable(['Motorista', 'Viagens', 'Km', 'Tempo', 'Última viagem'], (d.rows || []).map((r) => [r.name, r.trips, F.fmtKm(r.km), F.fmtMin(r.minutes), F.fmtDate(r.last_trip)]));
+      return repTable(['Motorista', 'Viagens', 'Km rodados', 'Dist. rotas', 'Tempo', 'Última viagem'], (d.rows || []).map((r) => [r.name, r.trips, F.fmtKm(r.km), F.fmtKmExact(r.route_km), F.fmtMin(r.minutes), F.fmtDate(r.last_trip)]));
+    }
+    if (d.type === 'driver-ranking') {
+      const rows = d.rows || [];
+      const tt = d.totals || {};
+      let html = cards([
+        ['Motoristas no ranking', (+tt.drivers || 0)], ['Viagens', (+tt.trips || 0)], ['Km rodados', F.fmtKm(tt.km)],
+        ['Dist. rotas informada', F.fmtKmExact(tt.route_km)], ['Tempo em rota', F.fmtMin(tt.minutes)]
+      ]);
+      const chartItems = rows.slice(0, 10).map((r) => ({ label: r.name, value: Number(r.km) || Number(r.route_km) || 0 }));
+      html += hBarChart(chartItems, 'Top motoristas por quilometragem');
+      html += repTable(
+        ['#', 'Motorista', 'Viagens', 'Km rodados', 'Dist. rotas', 'Média km/viagem', 'Tempo em rota', 'Última viagem'],
+        rows.map((r, i) => [
+          i + 1, r.name, r.trips, F.fmtKm(r.km), F.fmtKmExact(r.route_km),
+          (Number(r.avg_km) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' km',
+          F.fmtMin(r.minutes), F.fmtDate(r.last_trip)
+        ])
+      );
+      return html;
+    }
+    if (d.type === 'driver-hours') {
+      const rows = d.rows || [];
+      const tt = d.totals || {};
+      const drivers = new Set(rows.map((r) => r.driver)).size;
+      let html = cards([
+        ['Viagens no período', (+tt.trips || 0)], ['Motoristas', drivers], ['Km rodados', F.fmtKm(tt.km)],
+        ['Dist. rotas informada', F.fmtKmExact(tt.route_km)], ['Tempo em rota', F.fmtMin(tt.minutes)]
+      ]);
+      const byHour = d.byHour || [];
+      html += barChart(byHour.map((r) => ({ label: r.hour.slice(0, 2), value: +r.trips, title: r.hour + ' · ' + r.trips + ' viagem(ns)' })), { title: 'Viagens por horário de saída', cls: 'chart-hours' });
+      html += repTable(
+        ['Motorista', 'Data', 'Saída', 'Retorno', 'Veículo', 'Status', 'Km rodados', 'Dist. rota'],
+        rows.map((r) => [
+          r.driver, F.fmtDate(r.trip_date), r.departure_time || '—', r.return_time || '—',
+          ((r.plate || '') + ' ' + (r.model || '')).trim(), TST[r.status] || r.status,
+          r.km == null ? '—' : F.fmtKm(r.km), r.route_distance_km == null ? '—' : F.fmtKmExact(r.route_distance_km)
+        ])
+      );
+      return html;
     }
     if (d.type === 'by-vehicle') {
       return repTable(['Placa', 'Modelo', 'Status', 'Viagens', 'Km', 'Tempo', 'Manut.', 'Hodômetro'], (d.rows || []).map((r) => [r.plate, ((r.brand || '') + ' ' + (r.model || '')).trim(), VST[r.status] || r.status, r.trips, F.fmtKm(r.km), F.fmtMin(r.minutes), r.maint_total, F.fmtKm(r.current_odometer)]));
@@ -1366,8 +1407,15 @@
     if (d.type === 'driver-detail') {
       const u = d.driver || {}, tt = d.totals || {};
       let html = '<h3 class="rep-h">' + esc(u.name || '') + ' <span class="rep-mut">· ' + esc(u.email || '') + (u.license_number ? ' · CNH ' + esc(u.license_number) : '') + '</span></h3>';
-      html += cards([['Viagens', (+tt.trips || 0)], ['Concluídas', (+tt.completed || 0)], ['Km rodados', F.fmtKm(tt.km)], ['Tempo em rota', F.fmtMin(tt.minutes)]]);
-      html += '<h3 class="rep-h">Viagens</h3>' + repTable(['Início', 'Veículo', 'Status', 'Km', 'Tempo'], (d.trips || []).map((t) => [F.fmtDateTime(t.started_at), t.plate + ' ' + (t.model || ''), TST[t.status] || t.status, t.km == null ? '—' : F.fmtKm(t.km), t.minutes == null ? '—' : F.fmtMin(t.minutes)]));
+      html += cards([['Viagens', (+tt.trips || 0)], ['Concluídas', (+tt.completed || 0)], ['Km rodados', F.fmtKm(tt.km)], ['Dist. rotas', F.fmtKmExact(tt.route_km)], ['Tempo em rota', F.fmtMin(tt.minutes)]]);
+      html += '<h3 class="rep-h">Viagens</h3>' + repTable(
+        ['Início', 'Saída', 'Retorno', 'Veículo', 'Status', 'Km rodados', 'Dist. rota', 'Tempo'],
+        (d.trips || []).map((t) => [
+          F.fmtDateTime(t.started_at), t.departure_time || '—', t.return_time || '—', t.plate + ' ' + (t.model || ''),
+          TST[t.status] || t.status, t.km == null ? '—' : F.fmtKm(t.km),
+          t.route_distance_km == null ? '—' : F.fmtKmExact(t.route_distance_km), t.minutes == null ? '—' : F.fmtMin(t.minutes)
+        ])
+      );
       return html;
     }
     if (d.type === 'vehicle-detail') {

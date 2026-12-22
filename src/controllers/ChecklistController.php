@@ -30,7 +30,13 @@ class ChecklistController {
         try {
             $pdo->beginTransaction();
 
-            $st = $pdo->prepare('SELECT vehicle_id, driver_id, status, start_odometer FROM trips WHERE id = ? FOR UPDATE');
+            $st = $pdo->prepare(
+                "SELECT vehicle_id, driver_id, status, start_odometer,
+                        route_distance_km,
+                        TIME_FORMAT(departure_time, '%H:%i') AS departure_time,
+                        TIME_FORMAT(return_time, '%H:%i') AS return_time
+                   FROM trips WHERE id = ? FOR UPDATE"
+            );
             $st->execute([$tripId]);
             $trip = $st->fetch();
             if (!$trip)                           { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Viagem não encontrada']); return; }
@@ -81,7 +87,10 @@ class ChecklistController {
                 $endOdo = (int)$b['endOdometer'];
                 if ($endOdo < max((int)$trip['start_odometer'], (int)$veh['current_odometer'])) { $pdo->rollBack(); http_response_code(422); echo json_encode(['error' => 'endOdometer menor que a quilometragem registrada']); return; }
 
-                $pdo->prepare('UPDATE trips SET status = ?, end_odometer = ?, ended_at = NOW() WHERE id = ?')->execute(['COMPLETED', $endOdo, $tripId]);
+                $rf = TripController::normalizeRouteFields($b, $trip);
+                if (isset($rf['error'])) { $pdo->rollBack(); http_response_code(422); echo json_encode(['error' => $rf['error']]); return; }
+                $pdo->prepare('UPDATE trips SET status = ?, end_odometer = ?, ended_at = NOW(), route_distance_km = ?, departure_time = ?, return_time = ? WHERE id = ?')
+                    ->execute(['COMPLETED', $endOdo, $rf['routeDistanceKm'], $rf['departureTime'], $rf['returnTime'], $tripId]);
                 $pdo->prepare('UPDATE vehicles SET current_odometer = ? WHERE id = ?')->execute([$endOdo, $trip['vehicle_id']]);
                 $pdo->prepare("UPDATE routes SET status = 'COMPLETED', completed_at = NOW() WHERE trip_id = ? AND status = 'IN_PROGRESS'")->execute([$tripId]);
 

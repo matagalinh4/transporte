@@ -2,6 +2,7 @@
 require __DIR__ . '/../src/Jwt.php';
 require __DIR__ . '/../src/Inspection.php';
 require __DIR__ . '/../src/Validate.php';
+require __DIR__ . '/../src/controllers/TripController.php';
 $count = 0;
 function check(string $name, bool $ok): void {
     global $count;
@@ -38,4 +39,13 @@ check('Inteiro estrito', Validate::toInt('42') === 42 && Validate::toInt(7) === 
 check('Senha entre 6 e 72', Validate::password('123456') && !Validate::password('12345') && !Validate::password(str_repeat('a', 73)));
 check('Data AAAA-MM-DD', Validate::dateYmd('2026-12-31') && Validate::dateYmd('2028-02-29') && !Validate::dateYmd('2026-02-30') && !Validate::dateYmd('31/12/2026'));
 check('Hora HH:MM', Validate::timeHm('00:00') && Validate::timeHm('09:05') && Validate::timeHm('23:59') && !Validate::timeHm('24:00') && !Validate::timeHm('9:05'));
+$emptyRoute = ['route_distance_km' => null, 'departure_time' => null, 'return_time' => null];
+$rOk = TripController::normalizeRouteFields(['routeDistanceKm' => '12.5', 'departureTime' => '08:30', 'returnTime' => null], $emptyRoute);
+check('Dados opcionais da rota válidos', !isset($rOk['error']) && $rOk['routeDistanceKm'] === 12.5 && $rOk['departureTime'] === '08:30' && $rOk['returnTime'] === null);
+check('Distância da rota inválida rejeitada', isset(TripController::normalizeRouteFields(['routeDistanceKm' => -1], $emptyRoute)['error']) && isset(TripController::normalizeRouteFields(['routeDistanceKm' => 'abc'], $emptyRoute)['error']));
+check('Horário de saída inválido rejeitado', isset(TripController::normalizeRouteFields(['departureTime' => '25:00'], $emptyRoute)['error']));
+$rKeep = TripController::normalizeRouteFields([], ['route_distance_km' => '48.50', 'departure_time' => '08:15:00', 'return_time' => null]);
+check('Campos ausentes preservam valores atuais', $rKeep['routeDistanceKm'] === 48.5 && $rKeep['departureTime'] === '08:15' && $rKeep['returnTime'] === null);
+$rClear = TripController::normalizeRouteFields(['routeDistanceKm' => '', 'returnTime' => ''], ['route_distance_km' => '48.50', 'departure_time' => '08:15:00', 'return_time' => '18:00:00']);
+check('Campos vazios limpam valores opcionais', $rClear['routeDistanceKm'] === null && $rClear['departureTime'] === '08:15' && $rClear['returnTime'] === null);
 echo "PASS: $count verificações unitárias\n";

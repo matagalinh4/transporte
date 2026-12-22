@@ -227,3 +227,17 @@ body.driver #occModal .modal { max-width: 520px; }
 @media (max-width: 520px) {
   .drv-alerts { padding: 12px 14px 0; }
 }
+
+/* dados opcionais da rota (em rota / retorno) */
+.route-data { background: var(--surface); border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); padding: 14px 15px; margin-bottom: 16px; }
+.route-data .rd-title { display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin-bottom: 12px; }
+.route-data .rd-title .i { width: 15px; height: 15px; color: var(--accent); }
+.route-data .rd-title span { font-weight: 500; text-transform: none; letter-spacing: 0; opacity: .85; }
+.route-data .rd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
+.route-data .rd-grid .drv-field:first-child { grid-column: 1 / -1; }
+.route-data .drv-field { margin-bottom: 10px; }
+.route-data .drv-field > label { font-size: 12.5px; margin-bottom: 6px; }
+.route-data .drv-field input[type="number"], .route-data .drv-field input[type="time"] { min-height: 46px; font-size: 15px; padding: 10px 12px; border-radius: 11px; }
+.route-data .field-hint { margin-bottom: 10px; }
+.route-data .btn { min-height: 44px; font-size: 13.5px; }
+body.driver .route-data .btn-secondary { background: var(--surface-2); }

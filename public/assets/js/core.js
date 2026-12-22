@@ -61,6 +61,7 @@
     calendar: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
     image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
     video: '<path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2" ry="2"/>',
+    award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>',
     activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'
   };
@@ -74,6 +75,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtInt = (n) => (Number(n) || 0).toLocaleString('pt-BR');
   const fmtKm = (n) => fmtInt(Math.round(Number(n) || 0)) + ' km';
+  const fmtKmExact = (n) => (Number(n) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' km';
   const fmtMin = (m) => {
     m = Math.round(Number(m) || 0);
     const h = Math.floor(m / 60), mm = m % 60;
@@ -82,7 +84,10 @@
   function parseDate(s) {
     if (!s) return null;
     if (s instanceof Date) return isNaN(s.getTime()) ? null : s;
-    const d = new Date(String(s).replace(' ', 'T'));
+    let str = String(s).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) str += 'T00:00:00'; // data sem hora: interpretar como local (evita dia anterior)
+    else str = str.replace(' ', 'T');
+    const d = new Date(str);
     return isNaN(d.getTime()) ? null : d;
   }
   const fmtDate = (s) => { const d = parseDate(s); return d ? d.toLocaleDateString('pt-BR') : '—'; };
@@ -377,7 +382,7 @@
   }
 
   window.Fleet = {
-    KEYS, icon, esc, fmtInt, fmtKm, fmtMin, fmtDate, fmtDateTime, fmtTime, parseDate,
+    KEYS, icon, esc, fmtInt, fmtKm, fmtKmExact, fmtMin, fmtDate, fmtDateTime, fmtTime, parseDate,
     initials, roleLabel, debounce, sleep,
     getToken, getRole, getUser, setSession, clearSession, decodeJwt, tokenExp,
     api, refreshSession, scheduleRefresh, stopRefreshLoop, ensureFreshSession, onUnauthorized,
