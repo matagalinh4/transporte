@@ -517,11 +517,11 @@
       $('loginBox').classList.add('hidden');
       $('registerBox').classList.remove('hidden');
       hideAlert($('registerMsg'));
-      setTimeout(() => { try { $('regName').focus(); } catch (e) {} }, 40);
+      try { $('regName').focus(); } catch (e) {}
     });
     $('showLogin').addEventListener('click', () => {
       showLoginPanel();
-      setTimeout(() => { try { $('email').focus(); } catch (e) {} }, 40);
+      try { $('email').focus(); } catch (e) {}
     });
     $('backToAreas').addEventListener('click', () => { window.location.href = '/index.html'; });
 

@@ -99,7 +99,7 @@
     $('loginSub').textContent = info.sub;
     $('areaTag').innerHTML = icon(info.icon) + ' ' + esc(info.label);
     hideAlert($('loginMsg'));
-    setTimeout(() => { try { $('email').focus(); } catch (e) {} }, 40);
+    try { $('email').focus(); } catch (e) {}
   }
 
   async function doLogin(e) {
