@@ -1,0 +1,52 @@
+# Stack isolada do Controle de Frota: não altera containers existentes na VPS.
+# Uso: docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build
+services:
+  db:
+    image: mariadb:11
+    container_name: fleet-db
+    restart: unless-stopped
+    command: ["--innodb-buffer-pool-size=32M"]
+    environment:
+      MARIADB_DATABASE: fleet
+      MARIADB_USER: fleet_app
+      MARIADB_PASSWORD: ${FLEET_DB_PASSWORD:?defina FLEET_DB_PASSWORD em deploy/.env}
+      MARIADB_ROOT_PASSWORD: ${FLEET_DB_ROOT_PASSWORD:?defina FLEET_DB_ROOT_PASSWORD em deploy/.env}
+    volumes:
+      - fleet_db_data:/var/lib/mysql
+      - ../schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+    networks:
+      - fleet_net
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: fleet-web:local
+    container_name: fleet-web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${FLEET_PORT:-8080}:80"
+    volumes:
+      - ../public:/var/www/html/public:ro
+      - ../src:/var/www/html/src:ro
+      - ../config:/var/www/html/config:ro
+      - ../cron:/var/www/html/cron:ro
+      - ../bin:/var/www/html/bin:ro
+    networks:
+      - fleet_net
+
+volumes:
+  fleet_db_data:
+
+networks:
+  fleet_net:
+    driver: bridge

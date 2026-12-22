@@ -143,6 +143,33 @@ Use HTTPS em produção. `bin/seed.php`, `bin/create_admin.php` e `cron/tick.php
 `setup-wsl.sh`/`start-wsl.sh` instalam um ambiente de desenvolvimento separado no Ubuntu/WSL;
 `dev-router.php` atende páginas, assets e API no servidor embutido (`http://localhost:8080`).
 
+## Instalação em VPS (Docker) — Google Cloud ou outra
+
+A pasta `deploy/` traz uma stack Docker isolada (`fleet-web` + `fleet-db`, porta padrão `8080`),
+que **não interfere em containers/sites já existentes** na VPS:
+
+- `deploy/Dockerfile`: `php:8.3-apache` com `pdo_mysql` e `mod_rewrite`.
+- `deploy/docker-compose.yml`: aplicação + MariaDB 11 com volume próprio e healthcheck.
+- `deploy/install-vps.sh`: instala Docker/Compose se faltar, gera `deploy/.env` e
+  `config/config.php` (senhas e `jwt_secret` aleatórios), sobe os containers, cria o
+  administrador (via `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` ou prompt) e agenda o cron.
+- `deploy/README.md`: passo a passo para Google Compute Engine (firewall, upload, HTTPS).
+
+Na VPS (Ubuntu), a partir da pasta do projeto:
+
+```sh
+sudo bash deploy/install-vps.sh --port 8080
+```
+
+Na Google Cloud, libere a porta na VPC, por exemplo:
+
+```sh
+gcloud compute firewall-rules create allow-fleet-8080 --allow tcp:8080 \
+  --source-ranges 0.0.0.0/0 --target-tags http-server
+```
+
+Acesse `http://IP_DA_VM:8080/` (painel) e `http://IP_DA_VM:8080/motorista.html`.
+
 ## Atualizar uma instalação existente
 
 Faça backup do banco e aplique a migração da tabela de inspeções, se ainda não existir:

@@ -1,0 +1,4 @@
+# Scripts precisam manter LF para rodar em Linux/WSL.
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.conf text eol=lf
