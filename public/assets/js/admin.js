@@ -24,7 +24,7 @@
   const CSTATUS = { SUBMITTED: 'A validar', APPROVED: 'Aprovado', REJECTED: 'Reprovado' };
   const VST = { AVAILABLE: 'Disponível', IN_ROUTE: 'Em rota', MAINTENANCE: 'Manutenção', AWAITING_REVISION: 'Aguard. revisão', INACTIVE: 'Inativo' };
   const TST = { ACTIVE: 'Em andamento', COMPLETED: 'Concluída', ABORTED: 'Abortada' };
-  const TAB_TITLES = { fleet: 'Frota', drivers: 'Motoristas', maint: 'Manutenção', routes: 'Rotas', occurrences: 'Ocorrências', reports: 'Relatórios' };
+  const TAB_TITLES = { fleet: 'Frota', vehicles: 'Veículos', drivers: 'Motoristas', maint: 'Manutenção', routes: 'Rotas', occurrences: 'Ocorrências', reports: 'Relatórios' };
   const ROUTE_STATUS = { ASSIGNED: 'Determinada', IN_PROGRESS: 'Em andamento', COMPLETED: 'Concluída', CANCELED: 'Cancelada' };
   const OCC_STATUS = { OPEN: 'Aberta', RESOLVED: 'Resolvida' };
   const ROLE_INTENT = {
@@ -58,6 +58,7 @@
   const state = {
     user: null, role: '', tab: 'fleet', loginIntent: null,
     vehicles: [], fleetLoaded: false,
+    vehVehicles: [], vehLoaded: false, vehDetailId: null,
     queue: [], queueLoaded: false,
     editingId: null,
     userRole: 'DRIVER', userMode: 'new', editUserId: null, userCache: {},
@@ -150,8 +151,9 @@
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     F.stopRefreshLoop();
     F.clearSession();
-    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal'), $('activityModal') ].forEach((m) => F.closeOverlay(m));
+    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal'), $('activityModal'), $('vehDetailModal') ].forEach((m) => F.closeOverlay(m));
     state.user = null; state.role = ''; state.vehicles = []; state.fleetLoaded = false;
+    state.vehVehicles = []; state.vehLoaded = false; state.vehDetailId = null;
     state.queue = []; state.queueLoaded = false; state.drivers = []; state.driversLoaded = false;
     state.routes = []; state.routesLoaded = false; state.occurrences = []; state.occurrencesLoaded = false; state.overview = null;
     state.editingId = null; state.inspectId = null; state.checkup = {}; state.inspectNotes = '';
@@ -167,7 +169,7 @@
     const inApp = !$('appView').classList.contains('hidden');
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     state.user = null; state.role = '';
-    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal'), $('activityModal') ].forEach((m) => F.closeOverlay(m));
+    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal'), $('activityModal'), $('vehDetailModal') ].forEach((m) => F.closeOverlay(m));
     closeSidebar();
     $('appView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
@@ -224,6 +226,7 @@
         if (document.hidden || !$('appView') || $('appView').classList.contains('hidden')) return;
         if (F.topOverlay()) return;
         if (state.tab === 'fleet') { loadFleet(true); loadOverview(true); }
+        else if (state.tab === 'vehicles') loadVehiclesScreen(true);
         else if (state.tab === 'maint') loadQueue(true);
         else if (state.tab === 'occurrences') loadOccurrences(true);
       }, 20000);
@@ -267,7 +270,7 @@
     if ((tab === 'drivers' || tab === 'reports' || tab === 'routes') && state.role !== 'ADMIN') tab = 'fleet';
     if (tab === 'maint' && state.role !== 'REVIEWER') tab = 'fleet';
     state.tab = tab;
-    ['fleet', 'drivers', 'maint', 'routes', 'occurrences', 'reports'].forEach((k) => {
+    ['fleet', 'vehicles', 'drivers', 'maint', 'routes', 'occurrences', 'reports'].forEach((k) => {
       const v = $(k + 'View');
       if (v) v.classList.toggle('hidden', k !== tab);
     });
@@ -275,6 +278,7 @@
     $('pageTitle').textContent = TAB_TITLES[tab] || 'Painel';
     closeSidebar();
     if (tab === 'fleet') { loadFleet(); loadOverview(); }
+    else if (tab === 'vehicles') loadVehiclesScreen();
     else if (tab === 'drivers') loadDrivers();
     else if (tab === 'maint') loadQueue();
     else if (tab === 'routes') loadRoutes();
@@ -434,7 +438,14 @@
     '</article>';
   }
 
-  function findVehicle(id) { return state.vehicles.find((v) => v.id === id); }
+  function findVehicle(id) {
+    return state.vehicles.find((v) => v.id === id) || state.vehVehicles.find((v) => v.id === id);
+  }
+  function refreshVehicleViews() {
+    loadFleet(true);
+    if (state.vehLoaded || state.tab === 'vehicles') loadVehiclesScreen(true);
+    loadOverview(true);
+  }
 
   async function onFleetAction(action, id) {
     const v = findVehicle(id);
@@ -451,7 +462,7 @@
       if (r.status === 401) return;
       if (!r.ok) return toast(r.data.error || 'Erro ao enviar para revisão.', 'error');
       toast(v.plate + ' enviado para revisão.', 'success');
-      loadFleet(true);
+      refreshVehicleViews();
       return;
     }
     if (action === 'inactivate') {
@@ -465,7 +476,7 @@
       if (r.status === 401) return;
       if (!r.ok) return toast(r.data.error || 'Erro ao inativar veículo.', 'error');
       toast(v.plate + ' inativado.', 'success');
-      loadFleet(true);
+      refreshVehicleViews();
       return;
     }
     if (action === 'activate') {
@@ -474,7 +485,7 @@
       if (!r.ok) return toast(r.data.error || 'Erro ao reativar veículo.', 'error');
       const st = r.data.status;
       toast(v.plate + (st === 'AVAILABLE' ? ' reativado e disponível.' : ' reativado como ' + (STATUS[st] || st) + '.'), 'success');
-      loadFleet(true);
+      refreshVehicleViews();
     }
   }
 
@@ -525,7 +536,113 @@
     const wasEdit = !!state.editingId;
     closeVehicleModal();
     toast(wasEdit ? 'Veículo atualizado com sucesso.' : 'Veículo cadastrado com sucesso.', 'success');
-    loadFleet(true);
+    refreshVehicleViews();
+  }
+
+  /* ======================================================================
+     TELA VEÍCULOS (estilo área do motorista: lista em cartões + detalhe)
+     ====================================================================== */
+  async function loadVehiclesScreen(silent) {
+    if (!silent && !state.vehLoaded) $('vehiclesList').innerHTML = '<div class="loading-block"><div class="spinner"></div><span>Carregando veículos…</span></div>';
+    const r = await api('/vehicles');
+    if (r.status === 401) return;
+    if (!r.ok) {
+      if (!silent || !state.vehLoaded) $('vehiclesList').innerHTML = emptyState('alert-triangle', 'Erro ao carregar', r.data.error || 'Não foi possível obter a lista de veículos.');
+      return;
+    }
+    state.vehVehicles = r.data.vehicles || [];
+    state.vehLoaded = true;
+    renderVehiclesScreen();
+  }
+
+  function renderVehiclesScreen() {
+    const total = state.vehVehicles.length;
+    const q = normalize(($('vehSearch') && $('vehSearch').value || '').trim());
+    const st = $('vehStatus') ? $('vehStatus').value : '';
+    const list = state.vehVehicles.filter((v) => {
+      if (st && v.status !== st) return false;
+      if (!q) return true;
+      return normalize([v.plate, v.brand, v.model, v.year, v.assigned_driver_name || ''].join(' ')).includes(q);
+    });
+    $('vehCount').textContent = total + (total === 1 ? ' veículo' : ' veículos');
+    $('vehFilterCount').textContent = list.length + ' de ' + total + (total === 1 ? ' veículo' : ' veículos');
+    if (!total) {
+      $('vehiclesList').innerHTML = emptyState('truck', 'Nenhum veículo cadastrado', 'Use o botão “Cadastrar Veículos” para cadastrar o primeiro veículo da frota.');
+      return;
+    }
+    if (!list.length) {
+      $('vehiclesList').innerHTML = emptyState('search', 'Nenhum veículo encontrado', 'Ajuste a busca ou o filtro de situação para ver outros veículos.');
+      return;
+    }
+    $('vehiclesList').innerHTML = '<div class="veh-list">' + list.map(vehListItem).join('') + '</div>';
+  }
+
+  function vehListItem(v) {
+    const cur = Number(v.current_odometer) || 0;
+    const linked = v.assigned_driver_name
+      ? '<span>' + icon('user') + ' ' + esc(v.assigned_driver_name) + '</span>' : '';
+    const route = v.current_route
+      ? '<span>' + icon('route') + ' ' + esc(v.current_route) + '</span>' : '';
+    return '<button type="button" class="veh-item" data-veh-id="' + esc(v.id) + '">' +
+      '<span class="veh-item-ico">' + icon('truck') + '</span>' +
+      '<span class="veh-item-copy">' +
+        '<span class="veh-item-top"><span class="veh-plate">' + esc(v.plate) + '</span>' +
+        '<span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span></span>' +
+        '<span class="veh-model" style="display:block">' + esc(v.brand) + ' ' + esc(v.model) + ' · ' + esc(v.year) + '</span>' +
+        '<span class="veh-meta"><span>' + icon('gauge', 'i-sm') + ' ' + F.fmtKm(cur) + '</span>' + linked + route + '</span>' +
+      '</span>' + icon('chevron-right', 'veh-chev') + '</button>';
+  }
+
+  function openVehicleDetail(v) {
+    if (!v) return;
+    state.vehDetailId = v.id;
+    const cur = Number(v.current_odometer) || 0;
+    const last = Number(v.last_revision_odometer) || 0;
+    const thr = Math.max(1, Number(v.revision_threshold_km) || 10000);
+    const rem = last + thr - cur;
+    const due = rem <= 0;
+    const pct = Math.round(Math.max(0, Math.min(1, (cur - last) / thr)) * 100);
+    const warn = !due && pct >= 80;
+    const meterCls = due ? ' due' : (warn ? ' warn' : '');
+    const revLabel = due ? 'Revisão vencida' : 'Próxima revisão em ' + F.fmtKm(rem);
+    $('vehDetailTitle').textContent = 'Veículo ' + v.plate;
+    $('vehDetailSub').innerHTML = esc(v.brand) + ' ' + esc(v.model) + ' · ' + esc(v.year) + ' · <span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span>';
+    let locHtml = '<span class="val">—</span>';
+    if (v.last_lat != null && v.last_lng != null) {
+      const url = 'https://www.google.com/maps?q=' + encodeURIComponent(v.last_lat + ',' + v.last_lng);
+      locHtml = '<span class="val"><a href="' + url + '" target="_blank" rel="noopener">Abrir no mapa ' + icon('external', 'i-sm') + '</a><small>' + esc(F.fmtDateTime(v.last_location_at)) + '</small></span>';
+    }
+    const box = (ico, label, val) => '<div class="veh-detail-box"><div class="lbl">' + icon(ico) + ' ' + label + '</div>' + val + '</div>';
+    $('vehDetailBody').innerHTML =
+      '<div class="veh-detail-hero"><span class="plate-box"><span class="plate-country">BRASIL</span>' + esc(v.plate) + '</span>' +
+        '<div class="veh-detail-model">' + esc(v.brand) + ' ' + esc(v.model) + ' · ' + esc(v.year) + '</div>' +
+        '<span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span>' +
+        '<div class="veh-detail-odo">' + icon('gauge') + ' ' + F.fmtInt(cur) + ' <small>km</small></div>' +
+      '</div>' +
+      '<div class="veh-detail-rev"><div class="rev-line' + (due ? ' due' : '') + '"><span>' + esc(revLabel) + '</span><b>' + pct + '%</b></div>' +
+      '<div class="meter' + meterCls + '"><span style="width:' + pct + '%"></span></div></div>' +
+      '<div class="veh-detail-grid">' +
+        box('user', 'Últ. motorista', '<span class="val">' + (v.last_driver ? esc(v.last_driver) : '—') + '</span>') +
+        box('wrench', 'Últ. revisor', '<span class="val">' + (v.last_reviewer ? esc(v.last_reviewer) : '—') + '</span>') +
+        box('user-check', 'Motorista vinculado', '<span class="val">' + (v.assigned_driver_name ? esc(v.assigned_driver_name) : '—') + '</span>') +
+        box('route', 'Rota atual', '<span class="val">' + (v.current_route ? esc(v.current_route) : '—') + '</span>') +
+        box('map-pin', 'Última localização', locHtml) +
+        box('clock', 'Marco de revisão', '<span class="val">' + F.fmtKm(last) + '<small>Intervalo: ' + F.fmtKm(thr) + '</small></span>') +
+      '</div>';
+    const admin = state.role === 'ADMIN';
+    const canReview = (admin || state.role === 'REVIEWER') && v.status === 'AVAILABLE';
+    let actions = '';
+    if (admin) actions += '<button class="btn" type="button" data-veh-action="edit" data-id="' + esc(v.id) + '">' + icon('edit', 'i-sm') + ' Editar veículo</button>';
+    if (canReview) actions += '<button class="btn btn-secondary" type="button" data-veh-action="review" data-id="' + esc(v.id) + '">' + icon('shield', 'i-sm') + ' Enviar para revisão</button>';
+    if (admin && v.status === 'AVAILABLE') actions += '<button class="btn btn-danger-soft" type="button" data-veh-action="inactivate" data-id="' + esc(v.id) + '">' + icon('power', 'i-sm') + ' Inativar veículo</button>';
+    if (admin && v.status === 'INACTIVE') actions += '<button class="btn btn-secondary" type="button" data-veh-action="activate" data-id="' + esc(v.id) + '">' + icon('rotate-ccw', 'i-sm') + ' Reativar veículo</button>';
+    actions += '<button class="btn btn-secondary" type="button" data-veh-action="close">' + icon('arrow-left', 'i-sm') + ' Voltar à lista</button>';
+    $('vehDetailFoot').innerHTML = '<div class="veh-detail-actions">' + actions + '</div>';
+    F.openOverlay($('vehDetailModal'));
+  }
+  function closeVehicleDetail() {
+    F.closeOverlay($('vehDetailModal'));
+    state.vehDetailId = null;
   }
 
   /* ======================================================================
@@ -947,7 +1064,7 @@
       toast('Inspeção aprovada. Veículo liberado e disponível para uso.', 'success');
     }
     loadQueue(true);
-    loadFleet(true);
+    refreshVehicleViews();
   }
 
   /* ======================================================================
@@ -1898,6 +2015,39 @@
       const btn = e.target.closest('[data-action]');
       if (!btn) return;
       onFleetAction(btn.getAttribute('data-action'), btn.getAttribute('data-id'));
+    });
+
+    // tela Veículos (lista em cartões estilo motorista + detalhe)
+    $('vehNewBtn').addEventListener('click', () => openVehicleModal(null));
+    $('vehShowListBtn').addEventListener('click', () => {
+      $('vehSearch').value = '';
+      $('vehStatus').value = '';
+      loadVehiclesScreen();
+      const target = $('vehiclesList');
+      if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    $('vehSearch').addEventListener('input', F.debounce(renderVehiclesScreen, 180));
+    $('vehStatus').addEventListener('change', renderVehiclesScreen);
+    $('vehiclesList').addEventListener('click', (e) => {
+      const item = e.target.closest('[data-veh-id]');
+      if (!item) return;
+      const v = state.vehVehicles.find((x) => x.id === item.getAttribute('data-veh-id'));
+      if (v) openVehicleDetail(v);
+    });
+    $('vehDetailModal').addEventListener('click', (e) => { if (e.target === $('vehDetailModal')) closeVehicleDetail(); });
+    $('vehDetailModal').addEventListener('overlay-close', closeVehicleDetail);
+    $('vehDetailCloseX').addEventListener('click', closeVehicleDetail);
+    $('vehDetailFoot').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-veh-action]');
+      if (!btn) return;
+      const action = btn.getAttribute('data-veh-action');
+      const id = btn.getAttribute('data-id') || state.vehDetailId;
+      if (action === 'close') { closeVehicleDetail(); return; }
+      const v = state.vehVehicles.find((x) => x.id === id) || findVehicle(id);
+      if (!v) return;
+      if (action === 'edit') { closeVehicleDetail(); openVehicleModal(v); return; }
+      closeVehicleDetail();
+      await onFleetAction(action, id);
     });
 
     // motoristas

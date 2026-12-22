@@ -198,6 +198,13 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
   com cronômetro, mapa e compartilhamento de localização a cada 45 s, além de cadastro próprio.
 - **Feedback consistente**: toasts, diálogos de confirmação, estados vazios, spinners, foco visível,
   fechamento por Escape/clique no fundo e respeito a `prefers-reduced-motion`.
+- **Menu lateral → Veículos**: tela dedicada no estilo da área do motorista, com os botões
+  **“Mostrar lista de veículos”** e **“Cadastrar Veículos”** (admin), busca e filtro por situação.
+  A lista usa cartões clicáveis (placa, modelo, situação, odômetro, motorista vinculado e rota) que
+  abrem o detalhe do veículo como no app do motorista: hodômetro, medidor de revisão, último
+  motorista/revisor, motorista vinculado, rota atual, última localização com link do mapa e ações
+  pertinentes ao veículo (**Editar**, **Enviar para revisão**, **Inativar/Reativar** e **Voltar à
+  lista**), respeitando o papel (revisor visualiza e envia para revisão, sem cadastrar/editar).
 - **Menu do usuário (Perfil / Sair)**: clicar no usuário atual no topo (painel ou área do motorista)
   abre um menu com **Perfil** e **Sair**. O Perfil permite **mudar a foto** (JPG/PNG/WEBP/GIF até
   5 MB, exibida no topo, sidebar e drawer), **corrigir dados** (nome, e-mail, telefone; motorista

@@ -7,8 +7,8 @@
 <title>Controle de Frota</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230c8a92'/%3E%3Cpath d='M14 40h5V22H11v18h3Zm4 0h10V22H18v18Zm22 0h4a2 2 0 0 0 2-2v-5l-6-6h-7v13h3m-1 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm10 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script>try{if(localStorage.getItem('fleet_theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
-<link rel="stylesheet" href="/assets/css/base.css?v=2.2.7">
-<link rel="stylesheet" href="/assets/css/admin.css?v=2.2.7">
+<link rel="stylesheet" href="/assets/css/base.css?v=2.2.8">
+<link rel="stylesheet" href="/assets/css/admin.css?v=2.2.8">
 </head>
 <body class="admin">
 
@@ -109,6 +109,9 @@
       <nav class="side-nav" id="sideNav">
         <button class="side-item active" type="button" data-tab="fleet">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg> Frota
+        </button>
+        <button class="side-item" type="button" data-tab="vehicles">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg> Veículos
         </button>
         <button class="side-item adminOnly" type="button" data-tab="drivers">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> Motoristas
@@ -247,6 +250,48 @@
           </div>
 
           <div id="fleet"></div>
+        </section>
+
+        <!-- VEÍCULOS -->
+        <section id="vehiclesView" class="view hidden">
+          <div class="veh-shell">
+            <div class="page-head">
+              <div>
+                <div class="eyebrow">Gestão de veículos</div>
+                <h2>Veículos</h2>
+                <p class="section-note">Cadastre veículos e consulte a lista com disponibilidade, quilometragem, motorista vinculado e revisão.</p>
+              </div>
+              <div class="page-actions">
+                <span class="meta" id="vehCount"></span>
+                <button class="btn btn-secondary" id="vehShowListBtn" type="button">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
+                  Mostrar lista de veículos
+                </button>
+                <button class="btn adminOnly" id="vehNewBtn" type="button">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                  Cadastrar Veículos
+                </button>
+              </div>
+            </div>
+
+            <div class="veh-toolbar">
+              <div class="input-wrap">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input id="vehSearch" type="search" placeholder="Buscar por placa, marca, modelo ou motorista…" autocomplete="off" aria-label="Buscar veículo">
+              </div>
+              <select id="vehStatus" aria-label="Filtrar por situação">
+                <option value="">Todas as situações</option>
+                <option value="AVAILABLE">Disponíveis</option>
+                <option value="IN_ROUTE">Em rota</option>
+                <option value="MAINTENANCE">Em manutenção</option>
+                <option value="AWAITING_REVISION">Aguardando revisão</option>
+                <option value="INACTIVE">Inativos</option>
+              </select>
+              <span class="veh-filter-count" id="vehFilterCount" role="status" aria-live="polite"></span>
+            </div>
+
+            <div id="vehiclesList"></div>
+          </div>
         </section>
 
         <!-- MOTORISTAS -->
@@ -486,6 +531,18 @@
     </form>
   </div>
 
+  <!-- ================= MODAL DETALHE DO VEÍCULO (tela Veículos) ================= -->
+  <div id="vehDetailModal" class="overlay hidden">
+    <div class="modal veh-detail-modal" role="dialog" aria-modal="true" aria-labelledby="vehDetailTitle">
+      <div class="modal-head">
+        <div><h3 id="vehDetailTitle">Veículo</h3><div class="sub" id="vehDetailSub"></div></div>
+        <button class="modal-close" id="vehDetailCloseX" type="button" aria-label="Fechar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="modal-body" id="vehDetailBody"></div>
+      <div class="modal-foot" id="vehDetailFoot"></div>
+    </div>
+  </div>
+
   <!-- ================= MODAL STATUS DO MOTORISTA ================= -->
   <div id="statusModal" class="overlay hidden">
     <form class="modal" id="statusForm" novalidate>
@@ -667,7 +724,7 @@
 
   <div id="toastRoot" class="toast-container" aria-live="polite"></div>
 
-  <script src="/assets/js/core.js?v=2.2.7"></script>
-  <script src="/assets/js/admin.js?v=2.2.7"></script>
+  <script src="/assets/js/core.js?v=2.2.8"></script>
+  <script src="/assets/js/admin.js?v=2.2.8"></script>
 </body>
 </html>
