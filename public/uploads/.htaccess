@@ -1,0 +1,4 @@
+# Nunca executar scripts enviados por usuários.
+<FilesMatch "\.(?i:php|phtml|phar|php[0-9])$">
+    Require all denied
+</FilesMatch>

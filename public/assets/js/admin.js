@@ -13,7 +13,9 @@
   const CSTATUS = { SUBMITTED: 'A validar', APPROVED: 'Aprovado', REJECTED: 'Reprovado' };
   const VST = { AVAILABLE: 'Disponível', IN_ROUTE: 'Em rota', MAINTENANCE: 'Manutenção', AWAITING_REVISION: 'Aguard. revisão', INACTIVE: 'Inativo' };
   const TST = { ACTIVE: 'Em andamento', COMPLETED: 'Concluída', ABORTED: 'Abortada' };
-  const TAB_TITLES = { fleet: 'Frota', drivers: 'Motoristas', maint: 'Manutenção', reports: 'Relatórios' };
+  const TAB_TITLES = { fleet: 'Frota', drivers: 'Motoristas', maint: 'Manutenção', routes: 'Rotas', occurrences: 'Ocorrências', reports: 'Relatórios' };
+  const ROUTE_STATUS = { ASSIGNED: 'Determinada', IN_PROGRESS: 'Em andamento', COMPLETED: 'Concluída', CANCELED: 'Cancelada' };
+  const OCC_STATUS = { OPEN: 'Aberta', RESOLVED: 'Resolvida' };
   const ROLE_INTENT = {
     ADMIN: { label: 'Área Administrativa', icon: 'chart', sub: 'Acesso restrito ao administrador.' },
     REVIEWER: { label: 'Área do Revisor', icon: 'wrench', sub: 'Acesso restrito ao revisor.' }
@@ -47,6 +49,10 @@
     userRole: 'DRIVER', userMode: 'new', editUserId: null, userCache: {},
     drivers: [], driversLoaded: false,
     inspectId: null, checkup: {}, inspectNotes: '',
+    routes: [], routesLoaded: false,
+    occurrences: [], occurrencesLoaded: false,
+    overview: null,
+    fineDriverId: null,
     reportsInited: false, activeReport: 'summary', entityCache: {},
     pollTimer: null, refreshing: false
   };
@@ -128,9 +134,10 @@
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     F.stopRefreshLoop();
     F.clearSession();
-    [ $('vehicleModal'), $('userModal'), $('inspectModal') ].forEach((m) => F.closeOverlay(m));
+    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal') ].forEach((m) => F.closeOverlay(m));
     state.user = null; state.role = ''; state.vehicles = []; state.fleetLoaded = false;
     state.queue = []; state.queueLoaded = false; state.drivers = []; state.driversLoaded = false;
+    state.routes = []; state.routesLoaded = false; state.occurrences = []; state.occurrencesLoaded = false; state.overview = null;
     state.editingId = null; state.inspectId = null; state.checkup = {}; state.inspectNotes = '';
     state.reportsInited = false; state.activeReport = 'summary'; state.entityCache = {};
     closeSidebar();
@@ -143,7 +150,7 @@
     const inApp = !$('appView').classList.contains('hidden');
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     state.user = null; state.role = '';
-    [ $('vehicleModal'), $('userModal'), $('inspectModal') ].forEach((m) => F.closeOverlay(m));
+    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal') ].forEach((m) => F.closeOverlay(m));
     closeSidebar();
     $('appView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
@@ -180,12 +187,15 @@
     $('loginView').classList.add('hidden');
     $('appView').classList.remove('hidden');
     applyRoleVisibility();
+    if (state.role === 'ADMIN') loadRoutes(true);
+    loadOccurrences(true);
     if (!state.pollTimer) {
       state.pollTimer = setInterval(() => {
         if (document.hidden || !$('appView') || $('appView').classList.contains('hidden')) return;
         if (F.topOverlay()) return;
-        if (state.tab === 'fleet') loadFleet(true);
+        if (state.tab === 'fleet') { loadFleet(true); loadOverview(true); }
         else if (state.tab === 'maint') loadQueue(true);
+        else if (state.tab === 'occurrences') loadOccurrences(true);
       }, 20000);
     }
     showTab(state.role === 'REVIEWER' ? 'maint' : 'fleet');
@@ -224,19 +234,21 @@
   }
 
   function showTab(tab) {
-    if ((tab === 'drivers' || tab === 'reports') && state.role !== 'ADMIN') tab = 'fleet';
+    if ((tab === 'drivers' || tab === 'reports' || tab === 'routes') && state.role !== 'ADMIN') tab = 'fleet';
     if (tab === 'maint' && state.role !== 'REVIEWER') tab = 'fleet';
     state.tab = tab;
-    ['fleet', 'drivers', 'maint', 'reports'].forEach((k) => {
+    ['fleet', 'drivers', 'maint', 'routes', 'occurrences', 'reports'].forEach((k) => {
       const v = $(k + 'View');
       if (v) v.classList.toggle('hidden', k !== tab);
     });
     document.querySelectorAll('#sideNav [data-tab]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-tab') === tab));
     $('pageTitle').textContent = TAB_TITLES[tab] || 'Painel';
     closeSidebar();
-    if (tab === 'fleet') loadFleet();
+    if (tab === 'fleet') { loadFleet(); loadOverview(); }
     else if (tab === 'drivers') loadDrivers();
     else if (tab === 'maint') loadQueue();
+    else if (tab === 'routes') loadRoutes();
+    else if (tab === 'occurrences') loadOccurrences();
     else if (tab === 'reports') initReports();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -385,6 +397,7 @@
       '<div class="vcard-info">' +
         '<div class="info-row">' + icon('user') + '<span>Últ. motorista</span><b>' + (v.last_driver ? esc(v.last_driver) : '—') + '</b></div>' +
         '<div class="info-row">' + icon('wrench') + '<span>Últ. revisor</span><b>' + (v.last_reviewer ? esc(v.last_reviewer) : '—') + '</b></div>' +
+        (v.current_route ? '<div class="info-row">' + icon('route') + '<span>Rota atual</span><b>' + esc(v.current_route) + '</b></div>' : '') +
         locRow +
       '</div>' +
       (actions ? '<div class="vcard-actions">' + actions + '</div>' : '') +
@@ -500,7 +513,7 @@
   function closeUserModal() { F.closeOverlay($('userModal')); }
   function clearUserForm() {
     $('umName').value = ''; $('umEmail').value = ''; $('umPass').value = '';
-    $('umPhone').value = ''; $('umLicense').value = '';
+    $('umPhone').value = ''; $('umLicense').value = ''; $('umLicenseExpiry').value = '';
     $('umEmail').disabled = false;
   }
   function setUserMode(m) {
@@ -531,6 +544,7 @@
     if (!u) return;
     $('umName').value = u.name || ''; $('umEmail').value = u.email || '';
     $('umPhone').value = u.phone || ''; $('umLicense').value = u.license_number || '';
+    $('umLicenseExpiry').value = u.license_expiry || '';
     $('umPass').value = '';
   }
   async function saveUser(e) {
@@ -539,13 +553,14 @@
     hideAlert(msg);
     const name = $('umName').value.trim(), email = $('umEmail').value.trim();
     const pass = $('umPass').value, phone = $('umPhone').value.trim(), license = $('umLicense').value.trim();
+    const licenseExpiry = $('umLicenseExpiry').value || null;
 
     if (state.userMode === 'edit') {
       if (!state.editUserId) { showAlert(msg, 'Selecione um cadastro para editar.'); return; }
       if (name.length < 2) { showAlert(msg, 'Informe o nome completo.'); return; }
       if (pass && (pass.length < 6 || pass.length > 72)) { showAlert(msg, 'A senha deve ter entre 6 e 72 caracteres.'); return; }
       const payload = { name, phone: phone || null };
-      if (state.userRole === 'DRIVER') payload.license_number = license || null;
+      if (state.userRole === 'DRIVER') { payload.license_number = license || null; payload.license_expiry = licenseExpiry; }
       if (pass) payload.password = pass;
       setLoading($('umSave'), true);
       const r = await api('/users/' + state.editUserId, { method: 'PATCH', body: payload });
@@ -562,7 +577,7 @@
     if (!email) { showAlert(msg, 'Informe o e-mail.'); return; }
     if (!pass || pass.length < 6) { showAlert(msg, 'A senha inicial deve ter ao menos 6 caracteres.'); return; }
     const payload = { name, email, password: pass, role: state.userRole, phone: phone || null };
-    if (state.userRole === 'DRIVER') payload.license_number = license || null;
+    if (state.userRole === 'DRIVER') { payload.license_number = license || null; payload.license_expiry = licenseExpiry; }
     setLoading($('umSave'), true);
     const r = await api('/users', { method: 'POST', body: payload });
     setLoading($('umSave'), false);
@@ -603,14 +618,20 @@
         actions = '<button class="btn btn-success btn-sm" type="button" data-driver-action="approve" data-id="' + esc(d.id) + '">' + icon('user-check', 'i-sm') + ' Aprovar</button>' +
           '<button class="btn btn-danger-soft btn-sm" type="button" data-driver-action="reject" data-id="' + esc(d.id) + '">' + icon('x', 'i-sm') + ' Rejeitar</button>';
       } else if (d.status === 'ACTIVE') {
-        actions = '<button class="btn btn-danger-soft btn-sm" type="button" data-driver-action="reject" data-id="' + esc(d.id) + '">' + icon('power', 'i-sm') + ' Desativar</button>';
+        actions = '<button class="btn btn-secondary btn-sm" type="button" data-driver-action="fines" data-id="' + esc(d.id) + '">' + icon('alert-triangle', 'i-sm') + ' Multa</button>' +
+          '<button class="btn btn-danger-soft btn-sm" type="button" data-driver-action="reject" data-id="' + esc(d.id) + '">' + icon('power', 'i-sm') + ' Desativar</button>';
       } else {
         actions = '<button class="btn btn-secondary btn-sm" type="button" data-driver-action="approve" data-id="' + esc(d.id) + '">' + icon('rotate-ccw', 'i-sm') + ' Reativar</button>';
       }
+      const cnh = cnhInfo(d.license_expiry);
+      const pending = Number(d.pending_fines) || 0;
+      const cnhLine = cnh
+        ? '<span class="cnh-line' + (cnh.status === 'expired' ? ' danger' : (cnh.status === 'soon' ? ' warn' : '')) + '">' + esc(cnh.label) + '</span>'
+        : '<span class="cnh-line">Validade da CNH não informada</span>';
       return '<tr>' +
-        '<td><div class="td-user"><span class="avatar">' + esc(F.initials(d.name)) + '</span><div><strong>' + esc(d.name) + '</strong><span>' + esc(d.email) + '</span></div></div></td>' +
+        '<td><div class="td-user"><span class="avatar">' + esc(F.initials(d.name)) + '</span><div><strong>' + esc(d.name) + (pending ? ' <span class="pill bad" style="vertical-align:middle">' + pending + ' multa' + (pending > 1 ? 's' : '') + ' pendente' + (pending > 1 ? 's' : '') + '</span>' : '') + '</strong><span>' + esc(d.email) + '</span></div></div></td>' +
         '<td>' + esc(d.phone || '—') + '</td>' +
-        '<td>' + esc(d.license_number || '—') + '</td>' +
+        '<td>' + esc(d.license_number || '—') + cnhLine + '</td>' +
         '<td><span class="badge ' + esc(d.status) + '">' + esc(DSTATUS[d.status] || d.status) + '</span></td>' +
         '<td><div class="td-actions">' + actions + '</div></td>' +
       '</tr>';
@@ -621,6 +642,7 @@
   async function onDriverAction(action, id) {
     const d = state.drivers.find((x) => x.id === id);
     if (!d) return;
+    if (action === 'fines') { openFineModal(d); return; }
     if (action === 'approve') {
       const r = await api('/drivers/' + id + '/approve', { method: 'PATCH' });
       if (r.status === 401) return;
@@ -734,6 +756,16 @@
         mos.map((m) => '<div class="reason">' + icon('alert-triangle') + '<span>' + esc(m.reason) + ' <small style="opacity:.75">· ' + esc(F.fmtDateTime(m.created_at)) + '</small></span></div>').join('');
     }
 
+    const occs = data.occurrences || [];
+    if (occs.length) {
+      html += '<h4 class="sec">' + icon('alert-triangle') + ' Ocorrências relatadas <span class="count">' + occs.length + '</span></h4>' +
+        occs.map((o) =>
+          '<div class="inspect-occ"><div class="io-head"><span><b>' + esc(o.reporter_name) + '</b> · ' + esc(F.roleLabel(o.reporter_role)) + ' · ' + esc(F.fmtDateTime(o.created_at)) + '</span>' +
+          '<span class="badge ' + esc(o.status) + '">' + esc(OCC_STATUS[o.status] || o.status) + '</span></div>' +
+          '<p>' + esc(o.description) + '</p>' + mediaGridHtml(o.media) + '</div>'
+        ).join('');
+    }
+
     html += '<h4 class="sec">' + icon('clipboard') + ' Checklists do motorista <span class="count">' + chks.length + '</span></h4>';
     if (!chks.length) {
       html += '<p class="muted" style="font-size:13px">Nenhum checklist registrado para este veículo.</p>';
@@ -772,8 +804,41 @@
     html += '<div class="field" style="margin-top:16px"><label for="inspNotes">Observações da inspeção</label>' +
       '<textarea id="inspNotes" placeholder="Descreva problemas encontrados ou observações relevantes…">' + esc(state.inspectNotes || '') + '</textarea></div>';
 
+    html += '<div class="occ-upload"><h5>' + icon('alert-triangle') + ' Relatar problema com fotos ou vídeos curtos</h5>' +
+      '<div class="field"><label for="occDesc">Descrição do problema</label><textarea id="occDesc" maxlength="1000" placeholder="Descreva o problema encontrado neste veículo…"></textarea></div>' +
+      '<div class="field" style="margin-bottom:10px"><label for="occFiles">Fotos ou vídeos curtos</label><input type="file" id="occFiles" accept="image/*,video/*" multiple>' +
+      '<div class="field-hint">Até 4 arquivos: fotos (JPG, PNG, WEBP, GIF — até 8 MB) ou vídeos (MP4, WEBM, MOV — até 30 MB).</div></div>' +
+      '<div id="occMsg" class="alert hidden" role="alert"></div>' +
+      '<button class="btn btn-secondary" type="button" id="occSubmit">' + icon('plus', 'i-sm') + ' Enviar ocorrência</button></div>';
+
     $('inspectBody').innerHTML = html;
     updateCheckupProgress();
+    const occBtn = $('occSubmit');
+    if (occBtn) occBtn.addEventListener('click', submitInspectionOccurrence);
+  }
+
+  async function submitInspectionOccurrence() {
+    if (!state.inspectId) return;
+    const msg = $('occMsg');
+    hideAlert(msg);
+    const descEl = $('occDesc'), filesEl = $('occFiles');
+    const desc = descEl ? descEl.value.trim() : '';
+    const files = filesEl && filesEl.files ? Array.from(filesEl.files) : [];
+    if (desc.length < 3) { showAlert(msg, 'Descreva o problema com pelo menos 3 caracteres.'); return; }
+    if (files.length > 4) { showAlert(msg, 'Envie no máximo 4 arquivos.'); return; }
+    const fd = new FormData();
+    fd.append('vehicleId', state.inspectId);
+    fd.append('description', desc);
+    files.forEach((f) => fd.append('media[]', f));
+    const btn = $('occSubmit');
+    setLoading(btn, true);
+    const r = await api('/occurrences', { method: 'POST', body: fd });
+    setLoading(btn, false);
+    if (r.status === 401) return;
+    if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao enviar ocorrência.'); return; }
+    toast('Ocorrência registrada com sucesso.', 'success');
+    await refreshInspection();
+    loadOccurrences(true);
   }
 
   async function validateChecklist(cid, approve) {
@@ -822,6 +887,290 @@
     }
     loadQueue(true);
     loadFleet(true);
+  }
+
+  /* ======================================================================
+     CNH / PANORAMA EM TEMPO REAL
+     ====================================================================== */
+  function cnhInfo(dateStr) {
+    if (!dateStr) return null;
+    const d = F.parseDate(String(dateStr).slice(0, 10) + 'T00:00:00');
+    if (!d) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = Math.round((d.getTime() - today.getTime()) / 86400000);
+    if (days < 0) return { status: 'expired', days, label: 'CNH vencida em ' + d.toLocaleDateString('pt-BR') };
+    if (days === 0) return { status: 'soon', days, label: 'CNH vence hoje (' + d.toLocaleDateString('pt-BR') + ')' };
+    if (days <= 30) return { status: 'soon', days, label: 'CNH vence em ' + days + (days === 1 ? ' dia' : ' dias') };
+    return { status: 'ok', days, label: 'CNH válida até ' + d.toLocaleDateString('pt-BR') };
+  }
+
+  async function loadOverview(silent) {
+    if (!state.overview && !silent) renderPanorama();
+    const r = await api('/dashboard/overview');
+    if (r.status === 401) return;
+    if (!r.ok) {
+      if (!silent) $('panorama').innerHTML = '<div class="empty-state" style="grid-column:1/-1;padding:24px"><p>Não foi possível carregar o panorama.</p></div>';
+      return;
+    }
+    state.overview = r.data;
+    renderPanorama();
+  }
+
+  function renderPanorama() {
+    const el = $('panorama');
+    if (!el) return;
+    const d = state.overview;
+    if (!d) {
+      el.innerHTML = '<div class="loading-block" style="grid-column:1/-1"><div class="spinner"></div><span>Carregando panorama…</span></div>';
+      return;
+    }
+    const c = d.counts || {};
+    const listHtml = (items, renderItem) => {
+      if (!items || !items.length) return '<div class="pano-empty">Ninguém nesta situação.</div>';
+      const more = items.length > 4 ? '<div class="pano-more">+ ' + (items.length - 4) + ' outro(s)</div>' : '';
+      return '<ul class="pano-list">' + items.slice(0, 4).map(renderItem).join('') + '</ul>' + more;
+    };
+    const card = (cls, icoName, title, n, body) =>
+      '<div class="pano-card ' + cls + '"><div class="pano-head"><span class="pano-ico">' + icon(icoName) + '</span><span class="pano-title">' + title + '</span></div>' +
+      '<div class="pano-n">' + (+n || 0) + '</div>' + body + '</div>';
+
+    const moving = listHtml(d.moving, (it) =>
+      '<li><strong>' + esc(it.driver_name) + '</strong><span>· ' + esc(it.plate) + (it.route_title ? ' · ' + esc(it.route_title) : '') + (it.speed != null ? ' · ' + Math.round(it.speed) + ' km/h' : '') + '</span></li>');
+    const stopped = listHtml(d.stopped_with_vehicle, (it) =>
+      '<li><strong>' + esc(it.driver_name) + '</strong><span>· ' + esc(it.plate) + (it.has_signal ? '' : ' · sem sinal') + (it.last_location_at ? ' · ' + esc(F.fmtTime(it.last_location_at)) : '') + '</span></li>');
+    const without = listHtml(d.without_vehicle, (it) => {
+      const cnh = cnhInfo(it.license_expiry);
+      const warn = cnh && (cnh.status === 'expired' || cnh.status === 'soon') ? ' · CNH ' + (cnh.status === 'expired' ? 'vencida' : 'vence em ' + cnh.days + 'd') : '';
+      return '<li><strong>' + esc(it.name) + '</strong><span>' + esc(warn) + '</span></li>';
+    });
+    const cars = listHtml(d.vehicles_without_driver, (it) =>
+      '<li><strong>' + esc(it.plate) + '</strong><span>· ' + esc(it.brand) + ' ' + esc(it.model) + '</span></li>');
+
+    el.innerHTML =
+      card('moving', 'navigation', 'Motorista em movimento', c.moving, moving) +
+      card('stopped', 'car', 'Motorista com o carro parado', c.stopped_with_vehicle, stopped) +
+      card('without', 'user', 'Motoristas sem carro', c.without_vehicle, without) +
+      card('cars', 'truck', 'Carros sem motorista', c.vehicles_without_driver, cars);
+    $('panoramaAt').textContent = 'Atualizado às ' + F.fmtTime(new Date());
+  }
+
+  /* ======================================================================
+     ROTAS DETERMINADAS PELO ADMINISTRATIVO
+     ====================================================================== */
+  async function loadRoutes(silent) {
+    if (!silent && !state.routesLoaded) $('routes').innerHTML = '<div class="loading-block"><div class="spinner"></div><span>Carregando rotas…</span></div>';
+    const r = await api('/routes');
+    if (r.status === 401) return;
+    if (!r.ok) {
+      if (!silent || !state.routesLoaded) $('routes').innerHTML = emptyState('alert-triangle', 'Erro ao carregar', r.data.error || 'Não foi possível obter as rotas.');
+      return;
+    }
+    state.routes = r.data.routes || [];
+    state.routesLoaded = true;
+    updateRoutesBadge();
+    if (state.tab === 'routes') renderRoutes();
+  }
+
+  function updateRoutesBadge() {
+    const pending = state.routes.filter((x) => x.status === 'ASSIGNED').length;
+    const badge = $('routesBadge');
+    if (badge) { badge.textContent = pending; badge.classList.toggle('hidden', !pending); }
+  }
+
+  function renderRoutes() {
+    const list = state.routes;
+    $('routesCount').textContent = list.length ? list.length + (list.length === 1 ? ' rota' : ' rotas') : '';
+    if (!list.length) {
+      $('routes').innerHTML = emptyState('route', 'Nenhuma rota determinada', 'Use “Nova rota” para determinar uma rota a um motorista. Ela será vinculada automaticamente ao check-in dele.');
+      return;
+    }
+    $('routes').innerHTML = '<div class="route-list">' + list.map((r) => {
+      const side = r.status === 'ASSIGNED'
+        ? '<button class="btn btn-danger-soft btn-sm" type="button" data-route-action="cancel" data-id="' + esc(r.id) + '">' + icon('x', 'i-sm') + ' Cancelar</button>'
+        : '';
+      return '<article class="route-item"><div class="route-ico">' + icon('route') + '</div><div class="route-main">' +
+        '<div class="route-top"><strong>' + esc(r.title) + '</strong><span class="badge ' + esc(r.status) + '">' + esc(ROUTE_STATUS[r.status] || r.status) + '</span></div>' +
+        '<div class="route-path">' + icon('map-pin') + esc(r.origin) + icon('arrow-right') + icon('map-pin') + esc(r.destination) + '</div>' +
+        '<div class="route-meta">' +
+          '<span>' + icon('user') + ' Motorista: <b>' + esc(r.driver_name) + '</b></span>' +
+          (r.plate ? '<span>' + icon('truck') + ' Veículo: <b>' + esc(r.plate) + '</b></span>' : '') +
+          '<span>' + icon('calendar') + ' Determinada em ' + esc(F.fmtDateTime(r.created_at)) + '</span>' +
+          (r.started_at ? '<span>' + icon('clock') + ' Iniciada em ' + esc(F.fmtDateTime(r.started_at)) + '</span>' : '') +
+          (r.completed_at ? '<span>' + icon('check-circle') + ' Concluída em ' + esc(F.fmtDateTime(r.completed_at)) + '</span>' : '') +
+        '</div>' +
+        (r.notes ? '<div class="route-notes">' + esc(r.notes) + '</div>' : '') +
+      '</div>' + (side ? '<div class="route-side">' + side + '</div>' : '') + '</article>';
+    }).join('') + '</div>';
+  }
+
+  async function openRouteModal() {
+    state.routeDrivers = [];
+    hideAlert($('rtMsg'));
+    $('rtTitle').value = '';
+    $('rtOrigin').value = '';
+    $('rtDestination').value = '';
+    $('rtNotes').value = '';
+    $('rtDriver').innerHTML = '<option value="">Carregando motoristas…</option>';
+    F.openOverlay($('routeModal'));
+    const r = await api('/users?role=DRIVER');
+    if (r.status === 401) return;
+    if (!r.ok) { $('rtDriver').innerHTML = '<option value="">(erro ao carregar)</option>'; return; }
+    const active = ((r.data && r.data.users) || []).filter((d) => d.status === 'ACTIVE');
+    $('rtDriver').innerHTML = active.length
+      ? '<option value="">— selecione —</option>' + active.map((d) => '<option value="' + esc(d.id) + '">' + esc(d.name) + ' (' + esc(d.email) + ')</option>').join('')
+      : '<option value="">(nenhum motorista ativo)</option>';
+  }
+  function closeRouteModal() { F.closeOverlay($('routeModal')); }
+
+  async function saveRoute(e) {
+    if (e) e.preventDefault();
+    const msg = $('rtMsg');
+    hideAlert(msg);
+    const driverId = $('rtDriver').value;
+    const title = $('rtTitle').value.trim(), origin = $('rtOrigin').value.trim(), destination = $('rtDestination').value.trim(), notes = $('rtNotes').value.trim();
+    if (!driverId) { showAlert(msg, 'Selecione o motorista que receberá a rota.'); return; }
+    if (title.length < 2) { showAlert(msg, 'Informe um título para a rota.'); return; }
+    if (origin.length < 2) { showAlert(msg, 'Informe a origem da rota.'); return; }
+    if (destination.length < 2) { showAlert(msg, 'Informe o destino da rota.'); return; }
+    setLoading($('rtSave'), true);
+    const r = await api('/routes', { method: 'POST', body: { driver_id: driverId, title, origin, destination, notes: notes || null } });
+    setLoading($('rtSave'), false);
+    if (r.status === 401) return;
+    if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao determinar rota.'); return; }
+    closeRouteModal();
+    toast('Rota determinada e vinculada ao motorista.', 'success');
+    loadRoutes(true);
+  }
+
+  async function cancelRoute(id) {
+    const route = state.routes.find((x) => x.id === id);
+    if (!route) return;
+    const ok = await confirmDialog({
+      title: 'Cancelar rota',
+      message: 'Cancelar a rota “' + route.title + '” determinada para ' + route.driver_name + '?',
+      confirmText: 'Cancelar rota', cancelText: 'Manter'
+    });
+    if (!ok) return;
+    const r = await api('/routes/' + id + '/cancel', { method: 'PATCH' });
+    if (r.status === 401) return;
+    if (!r.ok) return toast(r.data.error || 'Erro ao cancelar rota.', 'error');
+    toast('Rota cancelada.', 'success');
+    loadRoutes(true);
+  }
+
+  /* ======================================================================
+     MULTAS (registro pelo administrativo)
+     ====================================================================== */
+  function openFineModal(driver) {
+    state.fineDriverId = driver.id;
+    $('fineSub').textContent = 'Motorista: ' + driver.name + ' — o alerta aparecerá na área do motorista com data, hora e local.';
+    hideAlert($('fineMsg'));
+    const now = new Date();
+    const y = now.getFullYear(), m = String(now.getMonth() + 1).padStart(2, '0'), day = String(now.getDate()).padStart(2, '0');
+    $('fineDate').value = y + '-' + m + '-' + day;
+    $('fineTime').value = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    $('fineLocation').value = '';
+    $('fineDescription').value = '';
+    $('fineAmount').value = '';
+    F.openOverlay($('fineModal'));
+  }
+  function closeFineModal() { F.closeOverlay($('fineModal')); state.fineDriverId = null; }
+
+  async function saveFine(e) {
+    if (e) e.preventDefault();
+    const msg = $('fineMsg');
+    hideAlert(msg);
+    if (!state.fineDriverId) return;
+    const date = $('fineDate').value, time = $('fineTime').value;
+    const location = $('fineLocation').value.trim(), description = $('fineDescription').value.trim();
+    const amountRaw = $('fineAmount').value.trim();
+    if (!date) { showAlert(msg, 'Informe a data da multa.'); return; }
+    if (!time) { showAlert(msg, 'Informe a hora da multa.'); return; }
+    if (location.length < 2) { showAlert(msg, 'Informe o local da multa.'); return; }
+    if (description.length < 2) { showAlert(msg, 'Informe a descrição da infração.'); return; }
+    if (amountRaw !== '' && (!isFinite(Number(amountRaw)) || Number(amountRaw) < 0)) { showAlert(msg, 'Valor inválido.'); return; }
+    setLoading($('fineSave'), true);
+    const r = await api('/fines', {
+      method: 'POST',
+      body: { driver_id: state.fineDriverId, date, time, location, description, amount: amountRaw === '' ? null : Number(amountRaw) }
+    });
+    setLoading($('fineSave'), false);
+    if (r.status === 401) return;
+    if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao registrar multa.'); return; }
+    closeFineModal();
+    toast('Multa registrada. O motorista receberá o alerta.', 'success');
+    loadDrivers();
+  }
+
+  /* ======================================================================
+     OCORRÊNCIAS (fotos e vídeos curtos)
+     ====================================================================== */
+  function mediaGridHtml(media) {
+    if (!media || !media.length) return '';
+    return '<div class="occ-media-grid">' + media.map((m) => {
+      const url = '/' + String(m.file_name || '').replace(/^\/+/, '');
+      if (m.kind === 'VIDEO') return '<video class="occ-media" controls preload="metadata" src="' + esc(url) + '"></video>';
+      return '<a class="occ-media-link" href="' + esc(url) + '" target="_blank" rel="noopener"><img class="occ-media" src="' + esc(url) + '" alt="Foto do problema" loading="lazy"></a>';
+    }).join('') + '</div>';
+  }
+
+  function updateOccBadge() {
+    const open = state.occurrences.filter((o) => o.status === 'OPEN').length;
+    const b = $('occBadge');
+    if (b) { b.textContent = open; b.classList.toggle('hidden', !open); }
+  }
+
+  async function loadOccurrences(silent) {
+    if (!silent && !state.occurrencesLoaded) $('occurrences').innerHTML = '<div class="loading-block"><div class="spinner"></div><span>Carregando ocorrências…</span></div>';
+    const r = await api('/occurrences');
+    if (r.status === 401) return;
+    if (!r.ok) {
+      if (!silent || !state.occurrencesLoaded) $('occurrences').innerHTML = emptyState('alert-triangle', 'Erro ao carregar', r.data.error || 'Não foi possível obter as ocorrências.');
+      return;
+    }
+    state.occurrences = r.data.occurrences || [];
+    state.occurrencesLoaded = true;
+    updateOccBadge();
+    if (state.tab === 'occurrences') renderOccurrences();
+  }
+
+  function renderOccurrences() {
+    const list = state.occurrences;
+    $('occCount').textContent = list.length ? list.length + (list.length === 1 ? ' ocorrência' : ' ocorrências') : '';
+    if (!list.length) {
+      $('occurrences').innerHTML = emptyState('shield', 'Nenhuma ocorrência relatada', 'Problemas enviados por motoristas e revisores, com fotos e vídeos curtos, aparecerão aqui.');
+      return;
+    }
+    $('occurrences').innerHTML = '<div class="occ-list">' + list.map((o) => {
+      const media = mediaGridHtml(o.media);
+      const footInfo = o.status === 'RESOLVED' && o.resolved_at
+        ? 'Resolvida em ' + F.fmtDateTime(o.resolved_at) + (o.resolved_by_name ? ' por ' + o.resolved_by_name : '')
+        : (o.media && o.media.length ? o.media.length + ' arquivo(s) anexado(s)' : 'Sem mídia anexada');
+      return '<article class="occ-card">' +
+        '<div class="occ-head"><div class="occ-who"><span class="avatar">' + esc(F.initials(o.reporter_name)) + '</span><div>' +
+          '<strong>' + esc(o.reporter_name) + ' <span class="muted" style="font-weight:500">· ' + esc(F.roleLabel(o.reporter_role)) + '</span></strong>' +
+          '<span>' + esc(o.plate) + ' · ' + esc(((o.brand || '') + ' ' + (o.model || '')).trim()) + ' · ' + esc(F.fmtDateTime(o.created_at)) + '</span>' +
+        '</div></div><span class="badge ' + esc(o.status) + '">' + esc(OCC_STATUS[o.status] || o.status) + '</span></div>' +
+        '<div class="occ-desc">' + esc(o.description) + '</div>' + media +
+        '<div class="occ-foot"><span>' + esc(footInfo) + '</span>' +
+          (o.status === 'OPEN' ? '<button class="btn btn-success btn-sm" type="button" data-occ-action="resolve" data-id="' + esc(o.id) + '">' + icon('check', 'i-sm') + ' Marcar como resolvida</button>' : '') +
+        '</div></article>';
+    }).join('') + '</div>';
+  }
+
+  async function resolveOccurrence(id) {
+    const ok = await confirmDialog({
+      title: 'Resolver ocorrência',
+      message: 'Marcar esta ocorrência como resolvida?',
+      confirmText: 'Marcar como resolvida'
+    });
+    if (!ok) return;
+    const r = await api('/occurrences/' + id + '/resolve', { method: 'PATCH' });
+    if (r.status === 401) return;
+    if (!r.ok) return toast(r.data.error || 'Erro ao resolver ocorrência.', 'error');
+    toast('Ocorrência marcada como resolvida.', 'success');
+    loadOccurrences(true);
   }
 
   /* ======================================================================
@@ -1190,6 +1539,33 @@
     $('inspClose').addEventListener('click', () => F.closeOverlay($('inspectModal')));
     $('inspCloseX').addEventListener('click', () => F.closeOverlay($('inspectModal')));
     $('inspRelease').addEventListener('click', releaseVehicle);
+
+    // rotas
+    $('refreshRoutesBtn').addEventListener('click', () => loadRoutes());
+    $('newRouteBtn').addEventListener('click', openRouteModal);
+    $('routes').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-route-action="cancel"]');
+      if (btn) cancelRoute(btn.getAttribute('data-id'));
+    });
+    $('routeModal').addEventListener('click', (e) => { if (e.target === $('routeModal')) closeRouteModal(); });
+    $('routeModal').addEventListener('overlay-close', closeRouteModal);
+    $('rtClose').addEventListener('click', closeRouteModal);
+    $('rtCancel').addEventListener('click', closeRouteModal);
+    $('routeForm').addEventListener('submit', saveRoute);
+
+    // multas
+    $('fineModal').addEventListener('click', (e) => { if (e.target === $('fineModal')) closeFineModal(); });
+    $('fineModal').addEventListener('overlay-close', closeFineModal);
+    $('fineClose').addEventListener('click', closeFineModal);
+    $('fineCancel').addEventListener('click', closeFineModal);
+    $('fineForm').addEventListener('submit', saveFine);
+
+    // ocorrências
+    $('refreshOccBtn').addEventListener('click', () => loadOccurrences());
+    $('occurrences').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-occ-action="resolve"]');
+      if (btn) resolveOccurrence(btn.getAttribute('data-id'));
+    });
 
     // relatórios
     $('repChips').addEventListener('click', (e) => {

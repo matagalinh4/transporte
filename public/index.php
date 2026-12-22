@@ -12,10 +12,14 @@ require __DIR__ . '/../src/Inspection.php';
 require __DIR__ . '/../src/controllers/AuthController.php';
 require __DIR__ . '/../src/controllers/TripController.php';
 require __DIR__ . '/../src/controllers/ChecklistController.php';
+require __DIR__ . '/../src/controllers/OccurrenceController.php';
 require __DIR__ . '/../src/controllers/ReviewerController.php';
 require __DIR__ . '/../src/controllers/VehicleController.php';
 require __DIR__ . '/../src/controllers/DriverController.php';
 require __DIR__ . '/../src/controllers/UserController.php';
+require __DIR__ . '/../src/controllers/FineController.php';
+require __DIR__ . '/../src/controllers/RouteController.php';
+require __DIR__ . '/../src/controllers/DashboardController.php';
 require __DIR__ . '/../src/controllers/ReportController.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -36,9 +40,13 @@ $path   = '/' . trim((string)parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '
 $seg    = array_values(array_filter(explode('/', $path), fn($s) => $s !== ''));
 parse_str((string)parse_url($_SERVER['REQUEST_URI'], PHP_URL_QUERY), $query);
 
+$contentType = (string)($_SERVER['CONTENT_TYPE'] ?? '');
+$isMultipart = stripos($contentType, 'multipart/form-data') === 0;
 $rawBody = file_get_contents('php://input');
 $body = [];
-if ($rawBody !== false && $rawBody !== '') {
+if ($isMultipart) {
+    $body = $_POST;
+} elseif ($rawBody !== false && $rawBody !== '') {
     $decoded = json_decode($rawBody);
     if (json_last_error() !== JSON_ERROR_NONE || !is_object($decoded)) {
         http_response_code(400); echo json_encode(['error' => 'O corpo deve ser um objeto JSON válido']); exit;
@@ -50,7 +58,7 @@ if ($rawBody !== false && $rawBody !== '') {
 if ($method === 'GET' && $path === '/health') {
     $db = false;
     try { Database::pdo()->query('SELECT 1'); $db = true; } catch (Throwable $e) {}
-    echo json_encode(['ok' => true, 'db' => $db, 'version' => '2.0.0']);
+    echo json_encode(['ok' => true, 'db' => $db, 'version' => '2.1.0']);
     exit;
 }
 if ($method === 'POST' && $path === '/auth/register')      { AuthController::register($body); exit; }
@@ -66,6 +74,14 @@ if ($method === 'GET'  && $path === '/users')              { UserController::lis
 if ($method === 'POST' && $path === '/trips/check-in')     { TripController::checkIn($body); exit; }
 if ($method === 'GET'  && $path === '/trips/active')       { TripController::active(); exit; }
 if ($method === 'GET'  && $path === '/maintenance/queue')  { ReviewerController::queue(); exit; }
+if ($method === 'GET'  && $path === '/occurrences')        { OccurrenceController::list($query); exit; }
+if ($method === 'POST' && $path === '/occurrences')        { OccurrenceController::create($body); exit; }
+if ($method === 'GET'  && $path === '/fines')              { FineController::list($query); exit; }
+if ($method === 'POST' && $path === '/fines')              { FineController::create($body); exit; }
+if ($method === 'GET'  && $path === '/routes')             { RouteController::list(); exit; }
+if ($method === 'POST' && $path === '/routes')             { RouteController::create($body); exit; }
+if ($method === 'GET'  && $path === '/routes/my')          { RouteController::my(); exit; }
+if ($method === 'GET'  && $path === '/dashboard/overview') { DashboardController::overview(); exit; }
 if ($method === 'GET'  && count($seg) === 2 && $seg[0] === 'reports') { ReportController::run($seg[1], $query); exit; }
 
 /* ---------- 2 segmentos ---------- */
@@ -83,6 +99,9 @@ if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'vehicles'   && $seg
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'vehicles'   && $seg[2] === 'send-to-review') { VehicleController::sendToReview($seg[1]); exit; }
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'drivers'    && $seg[2] === 'approve')     { DriverController::approve($seg[1]); exit; }
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'drivers'    && $seg[2] === 'reject')      { DriverController::reject($seg[1]); exit; }
+if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'occurrences' && $seg[2] === 'resolve')    { OccurrenceController::resolve($seg[1]); exit; }
+if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'fines'      && $seg[2] === 'acknowledge') { FineController::acknowledge($seg[1]); exit; }
+if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'routes'     && $seg[2] === 'cancel')      { RouteController::cancel($seg[1]); exit; }
 
 http_response_code(404);
 echo json_encode(['error' => 'Rota não encontrada']);

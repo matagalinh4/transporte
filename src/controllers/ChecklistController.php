@@ -72,6 +72,8 @@ class ChecklistController {
                 if ($reproved) {
                     $pdo->prepare('UPDATE trips SET status = ?, ended_at = NOW() WHERE id = ?')->execute(['ABORTED', $tripId]);
                     self::block($pdo, $trip['vehicle_id'], $u['sub'], 'Checklist de saída reprovado');
+                    // Devolve a rota determinada para o motorista poder tentar novamente.
+                    $pdo->prepare("UPDATE routes SET status = 'ASSIGNED', trip_id = NULL, vehicle_id = NULL, started_at = NULL WHERE trip_id = ? AND status = 'IN_PROGRESS'")->execute([$tripId]);
                     $newStatus = 'MAINTENANCE';
                 }
             } else { // RETURN
@@ -81,6 +83,7 @@ class ChecklistController {
 
                 $pdo->prepare('UPDATE trips SET status = ?, end_odometer = ?, ended_at = NOW() WHERE id = ?')->execute(['COMPLETED', $endOdo, $tripId]);
                 $pdo->prepare('UPDATE vehicles SET current_odometer = ? WHERE id = ?')->execute([$endOdo, $trip['vehicle_id']]);
+                $pdo->prepare("UPDATE routes SET status = 'COMPLETED', completed_at = NOW() WHERE trip_id = ? AND status = 'IN_PROGRESS'")->execute([$tripId]);
 
                 $maintenance = $pdo->prepare('SELECT 1 FROM maintenance_orders WHERE vehicle_id = ? AND is_open = 1');
                 $maintenance->execute([$trip['vehicle_id']]);

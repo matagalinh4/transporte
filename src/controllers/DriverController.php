@@ -4,10 +4,11 @@ class DriverController {
         Auth::requireRole('ADMIN');
         $pdo = Database::pdo();
         $rows = $pdo->query(
-            "SELECT id, name, email, phone, license_number, status, created_at
-               FROM users
-              WHERE role = 'DRIVER'
-              ORDER BY FIELD(status,'PENDING','ACTIVE','INACTIVE'), created_at DESC"
+            "SELECT u.id, u.name, u.email, u.phone, u.license_number, u.license_expiry, u.status, u.created_at,
+                    (SELECT COUNT(*) FROM fines f WHERE f.driver_id = u.id AND f.acknowledged_at IS NULL) AS pending_fines
+               FROM users u
+              WHERE u.role = 'DRIVER'
+              ORDER BY FIELD(u.status,'PENDING','ACTIVE','INACTIVE'), u.created_at DESC"
         )->fetchAll();
         echo json_encode(['drivers' => $rows]);
     }

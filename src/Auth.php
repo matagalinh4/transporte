@@ -14,14 +14,17 @@ class Auth {
         $payload = Jwt::decode(substr($hdr, 7), (string)Config::get('jwt_secret'));
         if (!$payload) return null;
 
-        $st = Database::pdo()->prepare('SELECT role, status, name, email FROM users WHERE id = ?');
+        $st = Database::pdo()->prepare('SELECT role, status, name, email, phone, license_number, license_expiry FROM users WHERE id = ?');
         $st->execute([$payload['sub']]);
         $user = $st->fetch();
         if (!$user || $user['status'] !== 'ACTIVE') return null;
 
-        $payload['role']  = $user['role'];
-        $payload['name']  = $user['name'];
-        $payload['email'] = $user['email'];
+        $payload['role']           = $user['role'];
+        $payload['name']           = $user['name'];
+        $payload['email']          = $user['email'];
+        $payload['phone']          = $user['phone'];
+        $payload['license_number'] = $user['license_number'];
+        $payload['license_expiry'] = $user['license_expiry'];
         return $payload;
     }
 

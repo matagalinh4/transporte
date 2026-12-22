@@ -35,8 +35,18 @@ class TripController {
             $tripId = Database::uuid();
             $pdo->prepare('INSERT INTO trips (id,vehicle_id,driver_id,start_odometer) VALUES (?,?,?,?)')
                 ->execute([$tripId, $b['vehicleId'], $u['sub'], $v['current_odometer']]);
+
+            // Vincula automaticamente a rota determinada pelo administrativo (a mais antiga pendente).
+            $rt = $pdo->prepare("SELECT id FROM routes WHERE driver_id = ? AND status = 'ASSIGNED' ORDER BY created_at ASC, id ASC LIMIT 1 FOR UPDATE");
+            $rt->execute([$u['sub']]);
+            $routeId = $rt->fetchColumn();
+            if ($routeId) {
+                $pdo->prepare("UPDATE routes SET status = 'IN_PROGRESS', trip_id = ?, vehicle_id = ?, started_at = NOW() WHERE id = ?")
+                    ->execute([$tripId, $b['vehicleId'], $routeId]);
+            }
+
             $pdo->commit();
-            http_response_code(201); echo json_encode(['tripId' => $tripId]);
+            http_response_code(201); echo json_encode(['tripId' => $tripId, 'routeId' => $routeId ?: null]);
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             http_response_code(500); echo json_encode(['error' => 'Falha no check-in']);
@@ -48,8 +58,12 @@ class TripController {
         $pdo = Database::pdo();
         $st = $pdo->prepare(
             "SELECT t.id, t.vehicle_id, t.start_odometer, t.started_at,
-                    v.plate, v.brand, v.model, v.current_odometer
-               FROM trips t JOIN vehicles v ON v.id = t.vehicle_id
+                    v.plate, v.brand, v.model, v.current_odometer,
+                    r.id AS route_id, r.title AS route_title, r.origin AS route_origin,
+                    r.destination AS route_destination, r.notes AS route_notes
+               FROM trips t
+               JOIN vehicles v ON v.id = t.vehicle_id
+               LEFT JOIN routes r ON r.trip_id = t.id
               WHERE t.driver_id = ? AND t.status = 'ACTIVE'
               ORDER BY t.started_at DESC LIMIT 1"
         );

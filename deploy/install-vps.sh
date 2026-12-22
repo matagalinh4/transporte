@@ -96,6 +96,11 @@ WWW_GID="$(getent group www-data 2>/dev/null | cut -d: -f3 || true)"
 chown "0:${WWW_GID}" "$CONFIG_FILE" 2>/dev/null || true
 chmod 640 "$CONFIG_FILE"
 
+# Uploads de fotos/vídeos das ocorrências: gravável pelo Apache do container.
+mkdir -p "$APP_DIR/public/uploads"
+chown "0:${WWW_GID}" "$APP_DIR/public/uploads" 2>/dev/null || true
+chmod 775 "$APP_DIR/public/uploads"
+
 compose() {
   "${DC[@]}" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
 }

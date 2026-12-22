@@ -36,4 +36,6 @@ check('E-mail normalizado', Validate::normalizeEmail('  Usuario@Exemplo.COM ') =
 check('E-mail válido', Validate::email('a@b.com') && !Validate::email('invalido'));
 check('Inteiro estrito', Validate::toInt('42') === 42 && Validate::toInt(7) === 7 && Validate::toInt('4.2') === null && Validate::toInt('abc') === null);
 check('Senha entre 6 e 72', Validate::password('123456') && !Validate::password('12345') && !Validate::password(str_repeat('a', 73)));
+check('Data AAAA-MM-DD', Validate::dateYmd('2026-12-31') && Validate::dateYmd('2028-02-29') && !Validate::dateYmd('2026-02-30') && !Validate::dateYmd('31/12/2026'));
+check('Hora HH:MM', Validate::timeHm('00:00') && Validate::timeHm('09:05') && Validate::timeHm('23:59') && !Validate::timeHm('24:00') && !Validate::timeHm('9:05'));
 echo "PASS: $count verificações unitárias\n";

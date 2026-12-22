@@ -7,7 +7,7 @@ class UserController {
             http_response_code(422); echo json_encode(['error' => 'role inválido']); return;
         }
         $pdo = Database::pdo();
-        $st = $pdo->prepare("SELECT id, name, email, phone, license_number, status FROM users WHERE role = ? ORDER BY name");
+        $st = $pdo->prepare("SELECT id, name, email, phone, license_number, license_expiry, status FROM users WHERE role = ? ORDER BY name");
         $st->execute([$role]);
         echo json_encode(['users' => $st->fetchAll()]);
     }
@@ -20,6 +20,7 @@ class UserController {
         $role = strtoupper(trim((string)($b['role'] ?? '')));
         $phone = isset($b['phone']) ? trim((string)$b['phone']) : null;
         $license = isset($b['license_number']) ? trim((string)$b['license_number']) : null;
+        $licenseExpiry = isset($b['license_expiry']) && $b['license_expiry'] !== '' ? (string)$b['license_expiry'] : null;
 
         if (!Validate::text($name, 2, 120)) {
             http_response_code(422); echo json_encode(['error' => 'Informe um nome com 2 a 120 caracteres']); return;
@@ -36,6 +37,9 @@ class UserController {
         if (!Validate::optionalText($phone, 20) || !Validate::optionalText($license, 30)) {
             http_response_code(422); echo json_encode(['error' => 'Telefone ou CNH com tamanho inválido']); return;
         }
+        if ($licenseExpiry !== null && !Validate::dateYmd($licenseExpiry)) {
+            http_response_code(422); echo json_encode(['error' => 'Validade da CNH inválida (use AAAA-MM-DD)']); return;
+        }
 
         $pdo = Database::pdo();
         $ex = $pdo->prepare('SELECT 1 FROM users WHERE email = ?');
@@ -44,13 +48,14 @@ class UserController {
 
         $id = Database::uuid();
         $pdo->prepare(
-            'INSERT INTO users (id,name,email,password_hash,phone,license_number,role,status)
-             VALUES (?,?,?,?,?,?,?,?)'
+            'INSERT INTO users (id,name,email,password_hash,phone,license_number,license_expiry,role,status)
+             VALUES (?,?,?,?,?,?,?,?,?)'
         )->execute([
             $id, $name, $email,
             password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]),
-            $phone !== '' ? $phone : null,
+            $phone !== null && $phone !== '' ? $phone : null,
             $role === 'DRIVER' && $license !== null && $license !== '' ? $license : null,
+            $role === 'DRIVER' ? $licenseExpiry : null,
             $role, 'ACTIVE',
         ]);
         http_response_code(201);
@@ -79,6 +84,11 @@ class UserController {
             $license = $b['license_number'] === null ? null : trim((string)$b['license_number']);
             if (!Validate::optionalText($license, 30)) { http_response_code(422); echo json_encode(['error' => 'CNH inválida']); return; }
             $set[] = 'license_number = ?'; $vals[] = $license === '' ? null : $license;
+        }
+        if (array_key_exists('license_expiry', $b)) {
+            $expiry = $b['license_expiry'] === null || $b['license_expiry'] === '' ? null : $b['license_expiry'];
+            if ($expiry !== null && !Validate::dateYmd($expiry)) { http_response_code(422); echo json_encode(['error' => 'Validade da CNH inválida (use AAAA-MM-DD)']); return; }
+            $set[] = 'license_expiry = ?'; $vals[] = $expiry;
         }
         if (isset($b['password']) && $b['password'] !== '') {
             if (!Validate::password($b['password'])) { http_response_code(422); echo json_encode(['error' => 'A senha deve ter entre 6 e 72 caracteres']); return; }

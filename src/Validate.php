@@ -48,4 +48,15 @@ class Validate {
     public static function password(mixed $value): bool {
         return is_string($value) && strlen($value) >= 6 && strlen($value) <= 72;
     }
+
+    /** Data no formato YYYY-MM-DD que exista no calendário. */
+    public static function dateYmd(mixed $value): bool {
+        if (!is_string($value) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m)) return false;
+        return checkdate((int)$m[2], (int)$m[3], (int)$m[1]) && (int)$m[1] >= 1900 && (int)$m[1] <= 2100;
+    }
+
+    /** Hora no formato HH:MM (24h). */
+    public static function timeHm(mixed $value): bool {
+        return is_string($value) && (bool)preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $value);
+    }
 }

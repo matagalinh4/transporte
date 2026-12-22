@@ -117,6 +117,14 @@
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg> Manutenção
           <span class="side-badge hidden" id="maintBadge">0</span>
         </button>
+        <button class="side-item adminOnly" type="button" data-tab="routes">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg> Rotas
+          <span class="side-badge hidden" id="routesBadge">0</span>
+        </button>
+        <button class="side-item" type="button" data-tab="occurrences">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> Ocorrências
+          <span class="side-badge hidden" id="occBadge">0</span>
+        </button>
         <button class="side-item adminOnly" type="button" data-tab="reports">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg> Relatórios
         </button>
@@ -201,6 +209,12 @@
 
           <div class="stats" id="summary"></div>
 
+          <div class="section-head">
+            <div><div class="eyebrow" style="margin-bottom:2px">Tempo real</div><h3>Panorama de motoristas e veículos</h3></div>
+            <span class="meta" id="panoramaAt"></span>
+          </div>
+          <div class="panorama" id="panorama"></div>
+
           <div class="filterbar">
             <div class="input-wrap">
               <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
@@ -254,6 +268,45 @@
             </div>
           </div>
           <div id="maint"></div>
+        </section>
+
+        <!-- ROTAS (administrativo) -->
+        <section id="routesView" class="view hidden">
+          <div class="page-head">
+            <div>
+              <div class="eyebrow">Determinação administrativa</div>
+              <h2>Rotas</h2>
+              <p class="section-note">Determine rotas para os motoristas. Ao fazer check-in, o motorista assume a rota determinada mais antiga.</p>
+            </div>
+            <div class="page-actions">
+              <span class="meta" id="routesCount"></span>
+              <button class="btn btn-secondary" id="refreshRoutesBtn" type="button">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg> Atualizar
+              </button>
+              <button class="btn" id="newRouteBtn" type="button">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg> Nova rota
+              </button>
+            </div>
+          </div>
+          <div id="routes"></div>
+        </section>
+
+        <!-- OCORRÊNCIAS -->
+        <section id="occurrencesView" class="view hidden">
+          <div class="page-head">
+            <div>
+              <div class="eyebrow">Problemas relatados</div>
+              <h2>Ocorrências</h2>
+              <p class="section-note">Fotos e vídeos curtos enviados por motoristas e revisores, com descrição do problema.</p>
+            </div>
+            <div class="page-actions">
+              <span class="meta" id="occCount"></span>
+              <button class="btn btn-secondary" id="refreshOccBtn" type="button">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg> Atualizar
+              </button>
+            </div>
+          </div>
+          <div id="occurrences"></div>
         </section>
 
         <!-- RELATÓRIOS -->
@@ -371,15 +424,90 @@
             <input id="umPhone" type="text" maxlength="20" autocomplete="off" placeholder="55759...">
           </div>
         </div>
-        <div class="field" id="umLicenseWrap">
-          <label for="umLicense">CNH</label>
-          <input id="umLicense" type="text" maxlength="30" autocomplete="off" placeholder="Número da CNH">
+        <div id="umLicenseWrap">
+          <div class="form-grid">
+            <div class="field">
+              <label for="umLicense">CNH</label>
+              <input id="umLicense" type="text" maxlength="30" autocomplete="off" placeholder="Número da CNH">
+            </div>
+            <div class="field">
+              <label for="umLicenseExpiry">Vencimento da CNH</label>
+              <input id="umLicenseExpiry" type="date">
+            </div>
+          </div>
         </div>
         <div id="umMsg" class="alert hidden" role="alert"></div>
       </div>
       <div class="modal-foot">
         <button class="btn btn-secondary" id="umCancel" type="button">Cancelar</button>
         <button class="btn" id="umSave" type="submit">Cadastrar</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ================= MODAL ROTA ================= -->
+  <div id="routeModal" class="overlay hidden">
+    <form class="modal" id="routeForm" novalidate>
+      <div class="modal-head">
+        <div><h3 id="routeTitle">Nova rota</h3><div class="sub">A rota ficará vinculada ao motorista escolhido até a conclusão da viagem.</div></div>
+        <button class="modal-close" id="rtClose" type="button" aria-label="Fechar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="rtDriver">Motorista</label>
+          <select id="rtDriver" required><option value="">Carregando motoristas…</option></select>
+          <div class="field-hint">Somente motoristas ativos podem receber rotas.</div>
+        </div>
+        <div class="field">
+          <label for="rtTitle">Título da rota</label>
+          <input id="rtTitle" type="text" maxlength="120" placeholder="Ex.: Entrega centro — manhã" autocomplete="off" required>
+        </div>
+        <div class="form-grid">
+          <div class="field"><label for="rtOrigin">Origem</label><input id="rtOrigin" type="text" maxlength="160" placeholder="Ex.: Galpão central" autocomplete="off" required></div>
+          <div class="field"><label for="rtDestination">Destino</label><input id="rtDestination" type="text" maxlength="160" placeholder="Ex.: Cliente Shopping Norte" autocomplete="off" required></div>
+        </div>
+        <div class="field">
+          <label for="rtNotes">Observações (opcional)</label>
+          <textarea id="rtNotes" maxlength="500" placeholder="Instruções, horários, contatos ou cuidados no trajeto…"></textarea>
+        </div>
+        <div id="rtMsg" class="alert hidden" role="alert"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" id="rtCancel" type="button">Cancelar</button>
+        <button class="btn" id="rtSave" type="submit">Determinar rota</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ================= MODAL MULTA ================= -->
+  <div id="fineModal" class="overlay hidden">
+    <form class="modal" id="fineForm" novalidate>
+      <div class="modal-head">
+        <div><h3>Registrar multa</h3><div class="sub" id="fineSub">O motorista receberá um alerta com data, hora e local.</div></div>
+        <button class="modal-close" id="fineClose" type="button" aria-label="Fechar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="field"><label for="fineDate">Data</label><input id="fineDate" type="date" required></div>
+          <div class="field"><label for="fineTime">Hora</label><input id="fineTime" type="time" required></div>
+        </div>
+        <div class="field">
+          <label for="fineLocation">Local</label>
+          <input id="fineLocation" type="text" maxlength="200" placeholder="Ex.: Av. Paulista, 1000 — São Paulo/SP" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="fineDescription">Descrição da infração</label>
+          <input id="fineDescription" type="text" maxlength="255" placeholder="Ex.: Excesso de velocidade (radar)" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="fineAmount">Valor (R$, opcional)</label>
+          <input id="fineAmount" type="number" min="0" step="0.01" placeholder="0,00">
+        </div>
+        <div id="fineMsg" class="alert hidden" role="alert"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" id="fineCancel" type="button">Cancelar</button>
+        <button class="btn" id="fineSave" type="submit">Registrar multa</button>
       </div>
     </form>
   </div>

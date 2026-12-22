@@ -44,7 +44,9 @@ class ReviewerController {
         $mst->execute([$vehicleId]);
         $maintenance = $mst->fetchAll();
 
-        echo json_encode(['vehicle' => $vehicle, 'checklists' => $checklists, 'maintenance' => $maintenance]);
+        $occurrences = OccurrenceController::forVehicle($pdo, $vehicleId);
+
+        echo json_encode(['vehicle' => $vehicle, 'checklists' => $checklists, 'maintenance' => $maintenance, 'occurrences' => $occurrences]);
     }
 
     public static function validate(string $checklistId, array $b): void {

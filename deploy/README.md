@@ -80,6 +80,21 @@ Com um subdomínio (ex.: `frota.seudominio.com`) apontando para o IP da VM:
    já existe); se outro serviço ocupar a 80/443, use o proxy na frente dele ou um IP público
    dedicado/reservado para esta aplicação.
 
+## Atualizar uma instalação já publicada
+
+Envie o novo pacote (ou faça `git pull`), reaplique as migrações SQL pendentes (a `002` cria
+ocorrências/mídias, multas e rotas), garanta a permissão de `public/uploads` e reconstrua o container
+web (o Dockerfile inclui `deploy/uploads.ini` com os limites de upload):
+
+```sh
+cd /opt/transporte
+sudo docker exec -i fleet-db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" fleet' < migrations/002_features.sql
+sudo mkdir -p public/uploads && sudo chown 0:$(getent group www-data | cut -d: -f3) public/uploads && sudo chmod 775 public/uploads
+sudo docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build
+```
+
+As mídias enviadas ficam em `public/uploads` na VPS (faça backup dessa pasta junto com o banco).
+
 ## Operação
 
 ```sh

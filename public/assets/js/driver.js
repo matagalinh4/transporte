@@ -17,7 +17,11 @@
     minEndOdo: 0,
     elapsedTimer: null,
     locationTimer: null,
-    locationInflight: false
+    locationInflight: false,
+    assignedRoutes: [],
+    fines: [],
+    reportCtx: null,
+    reportFiles: []
   };
 
   /* ---------- helpers de UI ---------- */
@@ -65,6 +69,8 @@
   function showLogin() {
     stopRouteTimers();
     closeDrawer();
+    F.closeOverlay($('occModal'));
+    $('driverAlerts').classList.add('hidden');
     $('appView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
     showLoginPanel();
@@ -79,8 +85,10 @@
   }
   function handleUnauthorized() {
     stopRouteTimers();
-    state.user = null; state.role = ''; state.trip = null;
+    state.user = null; state.role = ''; state.trip = null; state.assignedRoutes = []; state.fines = [];
     closeDrawer();
+    F.closeOverlay($('occModal'));
+    $('driverAlerts').classList.add('hidden');
     $('appView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
     showLoginPanel();
@@ -112,12 +120,13 @@
     hideAlert(msg);
     const name = $('regName').value.trim(), email = $('regEmail').value.trim();
     const password = $('regPass').value, phone = $('regPhone').value.trim(), license = $('regLicense').value.trim();
+    const licenseExpiry = $('regLicenseExpiry') ? ($('regLicenseExpiry').value || null) : null;
     if (name.length < 2) { showAlert(msg, 'Informe seu nome completo.'); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showAlert(msg, 'Informe um e-mail válido.'); return; }
     if (password.length < 6) { showAlert(msg, 'A senha deve ter ao menos 6 caracteres.'); return; }
     const btn = $('registerBtn');
     setLoading(btn, true);
-    const r = await api('/auth/register', { method: 'POST', body: { name, email, password, phone: phone || null, license_number: license || null } });
+    const r = await api('/auth/register', { method: 'POST', body: { name, email, password, phone: phone || null, license_number: license || null, license_expiry: licenseExpiry } });
     setLoading(btn, false);
     if (!r.ok) { showAlert(msg, r.data.error || 'Não foi possível enviar o cadastro.'); return; }
     showAlert(msg, 'Cadastro enviado! Aguarde a aprovação do administrador para fazer login.', 'ok');
@@ -125,7 +134,7 @@
     $('registerForm').reset();
   }
 
-  function enterApp() {
+  async function enterApp() {
     if (state.role && state.role !== 'DRIVER') {
       const label = F.roleLabel(state.role);
       confirmDialog({
@@ -147,6 +156,7 @@
     $('loginView').classList.add('hidden');
     $('appView').classList.remove('hidden');
     closeDrawer();
+    await loadAlerts();
     loadState();
   }
 
@@ -210,6 +220,7 @@
   async function loadState() {
     stopRouteTimers();
     state.trip = null;
+    loadAlerts();
     $('content').innerHTML = '<div class="loading-block"><div class="spinner"></div><span>Carregando…</span></div>';
     const r = await api('/trips/active');
     if (r.status === 401) return;
@@ -237,7 +248,7 @@
       return;
     }
     state.availableVehicles = r.data.vehicles || [];
-    let body = stepsHtml(0) + '<h2>Iniciar rota</h2><p class="sub">Selecione o veículo disponível para ver os detalhes e fazer o check-in.</p>';
+    let body = stepsHtml(0) + routeCardHtml() + '<h2>Iniciar rota</h2><p class="sub">Selecione o veículo disponível para ver os detalhes e fazer o check-in.</p>';
     if (!state.availableVehicles.length) {
       body += emptyState('truck', 'Nenhum veículo disponível', 'Aguarde a liberação de um veículo pelo revisor ou administrador e tente novamente.');
     } else {
@@ -266,13 +277,16 @@
         '<div class="row"><span class="ico">' + icon('user') + '</span><div><div class="lbl">Último motorista</div><div class="who">' + (v.last_driver ? esc(v.last_driver) : '—') + '</div><div class="when">' + (v.last_driver ? F.fmtDate(v.last_driver_at) : 'sem registro') + '</div></div></div>' +
         '<div class="row"><span class="ico">' + icon('wrench') + '</span><div><div class="lbl">Último revisor</div><div class="who">' + (v.last_reviewer ? esc(v.last_reviewer) : '—') + '</div><div class="when">' + (v.last_reviewer ? F.fmtDate(v.last_reviewer_at) : 'sem registro') + '</div></div></div>' +
       '</div>' +
+      (state.assignedRoutes.length ? '<div class="route-note">' + icon('route') + ' <span>Esta saída será vinculada à rota determinada: <b>' + esc(state.assignedRoutes[0].title) + '</b>.</span></div>' : '') +
       '<div class="drv-actions">' +
         '<button class="btn btn-lg btn-block" id="confirmCheckin" type="button">' + icon('check-circle') + ' Fazer check-in</button>' +
+        '<button class="btn btn-secondary btn-lg btn-block" id="reportIssueBtn" type="button">' + icon('alert-triangle') + ' Relatar problema</button>' +
         '<button class="btn btn-ghost btn-lg btn-block" id="backToList" type="button">Voltar</button>' +
       '</div></div>';
     const btn = $('confirmCheckin');
     btn.addEventListener('click', () => checkin(v.id, btn));
     $('backToList').addEventListener('click', showVehicles);
+    $('reportIssueBtn').addEventListener('click', () => openOccurrenceModal({ vehicleId: v.id, plate: v.plate, tripId: null }));
   }
 
   async function checkin(vehicleId, btn) {
@@ -286,6 +300,7 @@
     }
     toast('Check-in realizado. Faça o checklist de saída.', 'success');
     loadState();
+    loadAlerts();
   }
 
   /* ---------- 2 e 3) checklist (saída ou retorno) ---------- */
@@ -350,9 +365,12 @@
       '<div id="chkMsg" class="alert hidden" role="alert"></div>' +
       '<div class="drv-actions" style="margin-top:16px">' +
         '<button class="btn btn-lg btn-block" id="submitChk" type="button">' + icon(isReturn ? 'check-circle' : 'route') + ' ' + (isReturn ? 'Finalizar rota' : 'Confirmar saída') + '</button>' +
+        '<button class="btn btn-secondary btn-lg btn-block" id="reportIssueBtn" type="button">' + icon('alert-triangle') + ' Relatar problema</button>' +
       '</div></div>';
 
     $('content').innerHTML = html;
+    const reportBtn = $('reportIssueBtn');
+    if (reportBtn) reportBtn.addEventListener('click', () => openOccurrenceModal({ vehicleId: trip.vehicle_id, plate: trip.plate, tripId: trip.id }));
     paintFuel(50);
     $('fuel').addEventListener('input', (e) => {
       $('fuelVal').textContent = e.target.value + '%';
@@ -454,6 +472,7 @@
     const started = F.parseDate(trip.started_at);
     $('content').innerHTML = '<div class="drv-view">' + stepsHtml(2) +
       '<h2>Em rota</h2><p class="sub">Você está dirigindo este veículo. A localização é compartilhada com a equipe enquanto a rota estiver ativa.</p>' +
+      (trip.route_id ? '<div class="route-assigned"><div class="ra-head">' + icon('route') + ' Rota determinada</div><strong>' + esc(trip.route_title) + '</strong><div class="ra-path"><span>' + esc(trip.route_origin) + '</span>' + icon('arrow-right', 'ra-arrow') + '<span>' + esc(trip.route_destination) + '</span></div>' + (trip.route_notes ? '<p>' + esc(trip.route_notes) + '</p>' : '') + '</div>' : '') +
       '<div class="trip-card"><span class="trip-plate">' + esc(trip.plate) + '</span>' +
         '<div class="model">' + esc(trip.brand) + ' ' + esc(trip.model) + '</div>' +
         '<div><span class="tag">Em rota</span></div>' +
@@ -469,10 +488,12 @@
       '</div>' +
       '<div class="drv-actions">' +
         '<button class="btn btn-lg btn-block" id="finishBtn" type="button">' + icon('check-circle') + ' Finalizar rota</button>' +
+        '<button class="btn btn-secondary btn-lg btn-block" id="reportIssueBtn" type="button">' + icon('alert-triangle') + ' Relatar problema</button>' +
       '</div></div>';
 
     $('finishBtn').addEventListener('click', () => showChecklist(trip, 'RETURN'));
     $('mapRefresh').addEventListener('click', () => locateDriver(trip));
+    $('reportIssueBtn').addEventListener('click', () => openOccurrenceModal({ vehicleId: trip.vehicle_id, plate: trip.plate, tripId: trip.id }));
 
     const updateElapsed = () => {
       const el = $('elapsedTime');
@@ -487,7 +508,7 @@
     state.locationTimer = setInterval(() => {
       if (document.hidden) return;
       if (state.trip && state.trip.id === trip.id && $('mapState')) locateDriver(trip);
-    }, 45000);
+    }, 30000);
   }
 
   /* ---------- resultado ---------- */
@@ -499,6 +520,130 @@
       '<div class="drv-actions"><button class="btn btn-lg btn-block" id="backHome" type="button">Voltar ao início</button></div>' +
       '</div>';
     $('backHome').addEventListener('click', loadState);
+  }
+
+  /* ======================================================================
+     ALERTAS: CNH, MULTAS E ROTAS DETERMINADAS
+     ====================================================================== */
+  function cnhStatus(dateStr) {
+    if (!dateStr) return null;
+    const d = F.parseDate(String(dateStr).slice(0, 10) + 'T00:00:00');
+    if (!d) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = Math.round((d.getTime() - today.getTime()) / 86400000);
+    if (days < 0) return { status: 'expired', days, date: dateStr, label: 'CNH vencida' };
+    if (days === 0) return { status: 'soon', days, date: dateStr, label: 'CNH vence hoje' };
+    if (days <= 30) return { status: 'soon', days, date: dateStr, label: 'CNH vence em ' + days + (days === 1 ? ' dia' : ' dias') };
+    return { status: 'ok', days, date: dateStr, label: 'CNH válida' };
+  }
+
+  async function loadAlerts() {
+    if (state.role && state.role !== 'DRIVER') return;
+    try {
+      const [finesRes, routesRes] = await Promise.all([api('/fines'), api('/routes/my')]);
+      if (finesRes.ok && finesRes.data) state.fines = finesRes.data.fines || [];
+      if (routesRes.ok && routesRes.data) state.assignedRoutes = routesRes.data.routes || [];
+    } catch (e) { /* mantém os dados anteriores */ }
+    renderAlerts();
+  }
+
+  function renderAlerts() {
+    const box = $('driverAlerts');
+    if (!box) return;
+    const parts = [];
+    const user = state.user || F.getUser() || {};
+    const cnh = cnhStatus(user.license_expiry);
+    if (cnh && cnh.status === 'expired') {
+      parts.push('<div class="drv-alert danger">' + icon('alert-triangle') +
+        '<div><strong>CNH vencida</strong><span>Vencimento em ' + esc(F.fmtDate(cnh.date)) + '. Regularize sua CNH para continuar dirigindo.</span></div></div>');
+    } else if (cnh && cnh.status === 'soon') {
+      parts.push('<div class="drv-alert warning">' + icon('clock') +
+        '<div><strong>' + esc(cnh.label) + '</strong><span>Vencimento da CNH em ' + esc(F.fmtDate(cnh.date)) + '. Programe a renovação.</span></div></div>');
+    }
+    const pendingFines = (state.fines || []).filter((f) => !f.acknowledged_at);
+    pendingFines.forEach((f) => {
+      const amount = (f.amount !== null && f.amount !== undefined && f.amount !== '')
+        ? ' · ' + Number(f.amount).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+        : '';
+      parts.push('<div class="drv-alert danger fine-alert">' + icon('alert-triangle') +
+        '<div class="fine-body"><strong>Alerta de multa</strong><span>' + esc(f.description) + '</span>' +
+        '<div class="fine-meta">' + icon('calendar') + ' ' + esc(F.fmtDateTime(f.fine_date)) + ' ' + icon('map-pin') + ' ' + esc(f.location) + esc(amount) + '</div>' +
+        '<button class="btn btn-secondary btn-sm" type="button" data-fine-ack="' + esc(f.id) + '">' + icon('check', 'i-sm') + ' Estou ciente</button></div></div>');
+    });
+    if (!parts.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    box.classList.remove('hidden');
+    box.innerHTML = parts.join('');
+  }
+
+  function routeCardHtml() {
+    const list = state.assignedRoutes || [];
+    if (!list.length) return '';
+    const r = list[0];
+    return '<div class="route-assigned"><div class="ra-head">' + icon('route') + ' Rota determinada pelo administrativo</div>' +
+      '<strong>' + esc(r.title) + '</strong>' +
+      '<div class="ra-path"><span>' + esc(r.origin) + '</span>' + icon('arrow-right', 'ra-arrow') + '<span>' + esc(r.destination) + '</span></div>' +
+      (r.notes ? '<p>' + esc(r.notes) + '</p>' : '') +
+      (list.length > 1 ? '<small>+ ' + (list.length - 1) + ' rota(s) determinada(s) em sequência</small>' : '') +
+    '</div>';
+  }
+
+  /* ======================================================================
+     RELATO DE PROBLEMA COM FOTOS/VÍDEOS
+     ====================================================================== */
+  function openOccurrenceModal(ctx) {
+    state.reportCtx = ctx;
+    state.reportFiles = [];
+    $('occSub').textContent = 'Veículo ' + ctx.plate + ' — descreva o problema e anexe fotos ou vídeos curtos.';
+    $('occDesc').value = '';
+    $('occFiles').value = '';
+    $('occFilesPreview').innerHTML = '';
+    hideAlert($('occMsg'));
+    F.openOverlay($('occModal'));
+  }
+  function closeOccurrenceModal() {
+    F.closeOverlay($('occModal'));
+    state.reportCtx = null;
+    state.reportFiles = [];
+  }
+  function updateOccFilesPreview() {
+    const input = $('occFiles');
+    const files = input && input.files ? Array.from(input.files) : [];
+    state.reportFiles = files;
+    const box = $('occFilesPreview');
+    if (!files.length) { box.innerHTML = ''; return; }
+    box.innerHTML = files.map((f) => {
+      const isVideo = /^video\//.test(f.type);
+      const sizeKb = f.size / 1024;
+      const size = sizeKb >= 1024 ? (sizeKb / 1024).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(sizeKb)) + ' KB';
+      const limit = isVideo ? 30 * 1024 * 1024 : 8 * 1024 * 1024;
+      const bad = f.size > limit || !/^(image|video)\//.test(f.type);
+      return '<div class="occ-file">' + icon(isVideo ? 'video' : 'image') + '<b>' + esc(f.name) + '</b><span>' + esc(size) + '</span>' + (bad ? '<span class="bad">inválido</span>' : '') + '</div>';
+    }).join('');
+  }
+  async function submitOccurrence(e) {
+    if (e) e.preventDefault();
+    const ctx = state.reportCtx;
+    if (!ctx) return;
+    const msg = $('occMsg');
+    hideAlert(msg);
+    const desc = $('occDesc').value.trim();
+    const files = $('occFiles').files ? Array.from($('occFiles').files) : [];
+    if (desc.length < 3) { showAlert(msg, 'Descreva o problema com pelo menos 3 caracteres.'); return; }
+    if (files.length > 4) { showAlert(msg, 'Envie no máximo 4 arquivos.'); return; }
+    const fd = new FormData();
+    fd.append('vehicleId', ctx.vehicleId);
+    if (ctx.tripId) fd.append('tripId', ctx.tripId);
+    fd.append('description', desc);
+    files.forEach((f) => fd.append('media[]', f));
+    const btn = $('occSend');
+    setLoading(btn, true);
+    const r = await api('/occurrences', { method: 'POST', body: fd });
+    setLoading(btn, false);
+    if (r.status === 401) return;
+    if (!r.ok) { showAlert(msg, r.data.error || 'Não foi possível enviar o relato.'); return; }
+    closeOccurrenceModal();
+    toast('Problema relatado com sucesso. Obrigado!', 'success');
   }
 
   /* ======================================================================
@@ -544,6 +689,29 @@
       const back = e.target.closest('[data-nav="vehicles"]');
       if (back) showVehicles();
     });
+
+    // alertas (CNH / multas)
+    $('driverAlerts').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-fine-ack]');
+      if (!btn) return;
+      const id = btn.getAttribute('data-fine-ack');
+      btn.disabled = true;
+      const r = await api('/fines/' + id + '/acknowledge', { method: 'PATCH' });
+      if (r.status === 401) return;
+      if (!r.ok) { btn.disabled = false; toast(r.data.error || 'Erro ao confirmar ciência.', 'error'); return; }
+      const fine = state.fines.find((f) => f.id === id);
+      if (fine) fine.acknowledged_at = r.data.acknowledged_at || new Date().toISOString();
+      toast('Ciência da multa registrada.', 'success');
+      renderAlerts();
+    });
+
+    // modal de relato de problema
+    $('occModal').addEventListener('click', (e) => { if (e.target === $('occModal')) closeOccurrenceModal(); });
+    $('occModal').addEventListener('overlay-close', closeOccurrenceModal);
+    $('occClose').addEventListener('click', closeOccurrenceModal);
+    $('occCancel').addEventListener('click', closeOccurrenceModal);
+    $('occForm').addEventListener('submit', submitOccurrence);
+    $('occFiles').addEventListener('change', updateOccFilesPreview);
   }
 
   F.onUnauthorized(handleUnauthorized);

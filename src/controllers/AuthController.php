@@ -5,6 +5,19 @@ class AuthController {
 
     /* ---------- sessão ---------- */
 
+    /** Dados públicos do usuário (nunca inclui hash de senha). */
+    private static function publicUser(array $u): array {
+        return [
+            'id'             => $u['id'],
+            'name'           => $u['name'],
+            'email'          => $u['email'],
+            'role'           => $u['role'],
+            'phone'          => $u['phone'] ?? null,
+            'license_number' => $u['license_number'] ?? null,
+            'license_expiry' => $u['license_expiry'] ?? null,
+        ];
+    }
+
     private static function session(array $user): array {
         $ttl = Config::jwtTtl();
         $token = Jwt::encode(['sub' => $user['id'], 'role' => $user['role']], (string)Config::get('jwt_secret'), $ttl);
@@ -13,20 +26,17 @@ class AuthController {
             'tokenType'   => 'Bearer',
             'expiresIn'   => $ttl,
             'role'        => $user['role'],
-            'user'        => [
-                'id'    => $user['id'],
-                'name'  => $user['name'],
-                'email' => $user['email'],
-                'role'  => $user['role'],
-            ],
+            'user'        => self::publicUser($user),
         ];
     }
 
     public static function me(): void {
         $u = Auth::user();
-        echo json_encode(['user' => [
+        echo json_encode(['user' => self::publicUser([
             'id' => $u['sub'], 'name' => $u['name'], 'email' => $u['email'], 'role' => $u['role'],
-        ]]);
+            'phone' => $u['phone'] ?? null, 'license_number' => $u['license_number'] ?? null,
+            'license_expiry' => $u['license_expiry'] ?? null,
+        ])]);
     }
 
     /** Renova o token de um usuário ainda ativo (renovação deslizante). */
@@ -34,6 +44,8 @@ class AuthController {
         $u = Auth::user();
         echo json_encode(self::session([
             'id' => $u['sub'], 'name' => $u['name'], 'email' => $u['email'], 'role' => $u['role'],
+            'phone' => $u['phone'] ?? null, 'license_number' => $u['license_number'] ?? null,
+            'license_expiry' => $u['license_expiry'] ?? null,
         ]));
     }
 
@@ -45,6 +57,7 @@ class AuthController {
         $password = (string)($b['password'] ?? '');
         $phone = isset($b['phone']) ? trim((string)$b['phone']) : null;
         $license = isset($b['license_number']) ? trim((string)$b['license_number']) : null;
+        $licenseExpiry = isset($b['license_expiry']) && $b['license_expiry'] !== '' ? (string)$b['license_expiry'] : null;
 
         if (!Validate::text($name, 2, 120)) {
             http_response_code(422); echo json_encode(['error' => 'Informe um nome com 2 a 120 caracteres']); return;
@@ -58,6 +71,9 @@ class AuthController {
         if (!Validate::optionalText($phone, 20) || !Validate::optionalText($license, 30)) {
             http_response_code(422); echo json_encode(['error' => 'Telefone ou CNH com tamanho inválido']); return;
         }
+        if ($licenseExpiry !== null && !Validate::dateYmd($licenseExpiry)) {
+            http_response_code(422); echo json_encode(['error' => 'Validade da CNH inválida (use AAAA-MM-DD)']); return;
+        }
 
         $pdo = Database::pdo();
         $exists = $pdo->prepare('SELECT 1 FROM users WHERE email = ?');
@@ -66,13 +82,14 @@ class AuthController {
 
         $id = Database::uuid();
         $pdo->prepare(
-            'INSERT INTO users (id,name,email,password_hash,phone,license_number,role,status)
-             VALUES (?,?,?,?,?,?,?,?)'
+            'INSERT INTO users (id,name,email,password_hash,phone,license_number,license_expiry,role,status)
+             VALUES (?,?,?,?,?,?,?,?,?)'
         )->execute([
             $id, $name, $email,
             password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]),
             $phone !== '' ? $phone : null,
             $license !== '' ? $license : null,
+            $licenseExpiry,
             'DRIVER', 'PENDING',
         ]);
         http_response_code(201);
@@ -95,7 +112,7 @@ class AuthController {
         }
 
         $pdo = Database::pdo();
-        $st  = $pdo->prepare('SELECT id, name, email, password_hash, role, status FROM users WHERE email = ?');
+        $st  = $pdo->prepare('SELECT id, name, email, phone, license_number, license_expiry, password_hash, role, status FROM users WHERE email = ?');
         $st->execute([$email]);
         $u = $st->fetch();
 

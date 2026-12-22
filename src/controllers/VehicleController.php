@@ -13,7 +13,10 @@ class VehicleController {
                     (SELECT vl.lng FROM vehicle_locations vl
                       WHERE vl.vehicle_id = v.id ORDER BY vl.recorded_at DESC, vl.id DESC LIMIT 1) AS last_lng,
                     (SELECT vl.recorded_at FROM vehicle_locations vl
-                      WHERE vl.vehicle_id = v.id ORDER BY vl.recorded_at DESC, vl.id DESC LIMIT 1) AS last_location_at
+                      WHERE vl.vehicle_id = v.id ORDER BY vl.recorded_at DESC, vl.id DESC LIMIT 1) AS last_location_at,
+                    (SELECT r.title FROM routes r
+                      WHERE r.vehicle_id = v.id AND r.status = 'IN_PROGRESS'
+                      ORDER BY r.started_at DESC LIMIT 1) AS current_route
                FROM vehicles v
               ORDER BY FIELD(v.status,'MAINTENANCE','AWAITING_REVISION','IN_ROUTE','AVAILABLE','INACTIVE'), v.plate"
         )->fetchAll();

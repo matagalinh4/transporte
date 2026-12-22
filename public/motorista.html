@@ -83,6 +83,10 @@
               <label for="regLicense">CNH</label>
               <input id="regLicense" type="text" maxlength="30" autocomplete="off" placeholder="Número da CNH">
             </div>
+            <div class="drv-field">
+              <label for="regLicenseExpiry">Vencimento da CNH (opcional)</label>
+              <input id="regLicenseExpiry" type="date">
+            </div>
             <button id="registerBtn" class="btn btn-lg btn-block" type="submit">Enviar cadastro</button>
             <button class="link-btn" id="showLogin" type="button">Já tenho conta — Entrar</button>
             <div id="registerMsg" class="alert hidden" role="status"></div>
@@ -106,6 +110,7 @@
         <svg class="i sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
       </button>
     </header>
+    <div id="driverAlerts" class="drv-alerts hidden" aria-live="polite"></div>
     <main class="drv-content" id="content">
       <div class="loading-block"><div class="spinner"></div><span>Carregando…</span></div>
     </main>
@@ -146,6 +151,38 @@
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg> Sair
       </button>
     </aside>
+  </div>
+
+  <!-- modal: relatar problema com fotos/vídeos -->
+  <div id="occModal" class="overlay hidden">
+    <form class="modal" id="occForm" novalidate>
+      <div class="modal-head">
+        <div><h3>Relatar problema</h3><div class="sub" id="occSub">Descreva o problema e anexe fotos ou vídeos curtos.</div></div>
+        <button class="modal-close" id="occClose" type="button" aria-label="Fechar">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="occDesc">O que aconteceu?</label>
+          <textarea id="occDesc" maxlength="1000" placeholder="Ex.: pneu murcho, barulho no motor, avaria na carroceria…" required></textarea>
+        </div>
+        <div class="field">
+          <label for="occFiles">Fotos e vídeos curtos</label>
+          <input id="occFiles" type="file" accept="image/*,video/*" multiple>
+          <div class="field-hint">Até 4 arquivos: fotos (JPG, PNG, WEBP, GIF — até 8 MB) ou vídeos (MP4, WEBM, MOV — até 30 MB).</div>
+        </div>
+        <div id="occFilesPreview" class="occ-files"></div>
+        <div id="occMsg" class="alert hidden" role="alert"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" id="occCancel" type="button">Cancelar</button>
+        <button class="btn" id="occSend" type="submit">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>
+          Enviar relato
+        </button>
+      </div>
+    </form>
   </div>
 
   <div id="toastRoot" class="toast-container" aria-live="polite"></div>

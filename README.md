@@ -24,21 +24,27 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 │       ├── js/core.js          # Sessão/refresh de token, API, ícones, modais, toasts, tema
 │       ├── js/admin.js         # Lógica do painel administrativo/revisor
 │       └── js/driver.js        # Lógica da área do motorista
+├── public/uploads/             # Fotos/vídeos das ocorrências (gravável; .htaccess bloqueia PHP)
+├── deploy/                     # Dockerfile, docker-compose, installer VPS e guia Google Cloud
 ├── src/
 │   ├── Config.php              # Carrega config/config.php e padrões (jwt_ttl, db_port)
 │   ├── Database.php            # Conexão PDO + geração de UUID v4
 │   ├── Jwt.php                 # JWT HS256 (emissão, validação estrita de header/payload)
-│   ├── Auth.php                # Autenticação, papéis e verificação de usuário ativo no banco
-│   ├── Validate.php            # E-mail, placa (antiga/Mercosul), textos, inteiros, senha
+│   ├── Auth.php                # Autenticação, papéis, usuário ativo e dados de CNH no token
+│   ├── Validate.php            # E-mail, placa, textos, inteiros, senha, data e hora
 │   ├── Inspection.php          # Lista canônica dos 17 itens do check-up técnico
 │   └── controllers/            # Regras de negócio por domínio (respostas JSON)
 │       ├── AuthController.php      # login (com limite de tentativas), register, refresh, me
 │       ├── VehicleController.php   # frota, disponíveis, CRUD, ativar/inativar, revisão
-│       ├── TripController.php      # check-in, viagem ativa, registro de localização
-│       ├── ChecklistController.php # saída/retorno, bloqueio automático, revisão vencida
+│       ├── TripController.php      # check-in (vincula rota determinada), viagem ativa, localização
+│       ├── ChecklistController.php # saída/retorno, bloqueio automático, revisão vencida, rota
 │       ├── ReviewerController.php  # fila de manutenção, inspeção, validação, liberação
-│       ├── DriverController.php    # listar/aprovar/rejeitar/reativar motoristas
-│       ├── UserController.php      # cadastro/edição de motoristas e revisores
+│       ├── DriverController.php    # listar/aprovar/rejeitar/reativar motoristas (CNH, multas)
+│       ├── UserController.php      # cadastro/edição de motoristas e revisores (CNH/validade)
+│       ├── OccurrenceController.php# ocorrências com upload de fotos/vídeos e resolução
+│       ├── FineController.php      # multas (data, hora, local) e ciência do motorista
+│       ├── RouteController.php     # rotas determinadas pelo administrativo ao motorista
+│       ├── DashboardController.php # panorama em tempo real (movimento/parado/sem carro)
 │       └── ReportController.php    # 12 relatórios agregados
 ├── config/
 │   ├── config.example.php      # Modelo de configuração local (copiar para config.php)
@@ -48,7 +54,8 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 │   └── seed.php                # Dados de demonstração (apenas desenvolvimento)
 ├── cron/tick.php               # Bloqueia veículos disponíveis com revisão vencida (CLI)
 ├── migrations/
-│   └── 001_create_inspections.sql  # Tabela de inspeções para instalações antigas
+│   ├── 001_create_inspections.sql  # Tabela de inspeções para instalações antigas
+│   └── 002_features.sql            # Ocorrências/mídias, multas e rotas (idempotente)
 ├── schema.sql                  # Esquema completo (inclui inspections e índices)
 ├── dev-router.php              # Roteador para o servidor embutido do PHP
 ├── setup-wsl.sh / start-wsl.sh # Instalação/execução local em Ubuntu/WSL
@@ -71,6 +78,22 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 - **Regras automáticas**: checklist reprovado bloqueia o veículo para manutenção; retorno acima do
   limite de revisão coloca o veículo em `AWAITING_REVISION`; inspeção aprovada de revisão atualiza o
   marco de quilometragem e libera o veículo.
+- **Ocorrências com mídia**: motorista (no detalhe do veículo, checklist ou em rota) e revisor (na
+  inspeção) relatam problemas com descrição + até 4 arquivos (fotos até 8 MB: JPG/PNG/WEBP/GIF;
+  vídeos curtos até 30 MB: MP4/WEBM/MOV). O administrativo/revisor acompanha na aba **Ocorrências**
+  e marca como resolvida; os arquivos ficam em `public/uploads` (nomes UUID, PHP bloqueado).
+- **Alerta de CNH**: validade da CNH no cadastro do motorista; o motorista vê aviso quando vence em
+  até 30 dias ou está vencida; a lista de motoristas destaca a situação.
+- **Alerta de multas**: o administrativo registra multa (data, hora, local, descrição e valor
+  opcional) na tela de Motoristas; o motorista recebe o alerta com data/hora/local e confirma
+  ciência (“Estou ciente”).
+- **Panorama em tempo real** (dashboard): motorista em movimento (com base na velocidade/deslocamento
+  das localizações recentes), motorista com o carro parado, motoristas sem carro e carros sem
+  motorista (disponíveis), com nomes/placas.
+- **Rotas determinadas pelo administrativo**: aba **Rotas** → “Nova rota” vincula a rota a um
+  motorista ativo. O motorista vê a rota na área dele; ao fazer check-in a rota pendente mais antiga é
+  vinculada à viagem automaticamente, aparecendo em rota, e é concluída no checklist de retorno (ou
+  devolvida se a saída for reprovada).
 
 ### API (JSON, autenticação `Authorization: Bearer <token>`)
 
@@ -98,6 +121,14 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 | GET | `/vehicles/{id}/inspection` | REVIEWER | Dados da inspeção |
 | PATCH | `/checklists/{id}/validate` | REVIEWER | Aprovar/reprovar checklist |
 | PATCH | `/vehicles/{id}/release` | REVIEWER | Registra inspeção e libera (ou mantém bloqueado) |
+| GET/POST | `/occurrences` | ADMIN, REVIEWER / DRIVER, REVIEWER | Lista ocorrências abertas/resolvidas; cria ocorrência (`multipart/form-data`: `vehicleId`, `tripId?`, `description`, `media[]`) |
+| PATCH | `/occurrences/{id}/resolve` | ADMIN, REVIEWER | Marca ocorrência como resolvida |
+| GET/POST | `/fines` | DRIVER, ADMIN / ADMIN | Motorista lista as próprias multas; admin lista/registra (`driver_id`, `date`, `time`, `location`, `description`, `amount?`) |
+| PATCH | `/fines/{id}/acknowledge` | DRIVER | Motorista confirma ciência da multa |
+| GET/POST | `/routes` | ADMIN, REVIEWER / ADMIN | Lista rotas; cria rota determinada (`driver_id`, `title`, `origin`, `destination`, `notes?`) |
+| GET | `/routes/my` | DRIVER | Rotas determinadas pendentes do motorista |
+| PATCH | `/routes/{id}/cancel` | ADMIN | Cancela rota ainda não iniciada |
+| GET | `/dashboard/overview` | ADMIN, REVIEWER | Panorama: em movimento, parado com carro, sem carro, carros sem motorista |
 | GET | `/reports/{tipo}` | ADMIN | Relatórios: `summary`, `by-driver`, `by-vehicle`, `by-hour`, `by-day`, `by-week`, `by-month`, `revisions`, `driver-vehicle`, `driver-detail`, `vehicle-detail`, `reviewer-detail` |
 
 ---
@@ -176,10 +207,16 @@ Faça backup do banco e aplique a migração da tabela de inspeções, se ainda 
 
 ```sh
 mysql -u fleet_app -p fleet < migrations/001_create_inspections.sql
+mysql -u fleet_app -p fleet < migrations/002_features.sql
 ```
 
-`CREATE TABLE IF NOT EXISTS` permite reaplicá-la. Publique PHP, HTML e a pasta `assets` juntos e
-atualize a página que estiver aberta. Os índices extras do `schema.sql` valem para novas instalações.
+As duas migrações usam `CREATE TABLE IF NOT EXISTS` e podem ser reaplicadas. A `002` adiciona as
+tabelas `occurrences`, `occurrence_media`, `fines` e `routes`. Publique PHP, HTML e a pasta `assets`
+juntos, garanta que `public/uploads` seja gravável pelo Apache (ex.: `chown www-data` / `chmod 775`)
+e atualize a página que estiver aberta. Em instalações Docker, o `deploy/install-vps.sh` já ajusta a
+permissão e o `deploy/Dockerfile` eleva os limites de upload (`deploy/uploads.ini`). Os índices
+extras do `schema.sql` valem para novas instalações; o upload aceita até 4 arquivos por ocorrência
+(foto 8 MB, vídeo 30 MB; `post_max_size` 40 MB).
 
 ## Testes
 
@@ -213,3 +250,5 @@ node tests/integration.mjs
 - Alertas de emergência/panne usando a tabela `alerts` já existente e notificações em tempo real.
 - Refresh token persistido/rotativo e logout no servidor (hoje o JWT é stateless).
 - Paginação e exportação no servidor para grandes volumes de relatórios.
+- Detecção de movimento também por geocerca/rotas planejadas e retenção automática de mídias antigas.
+- Tela para o próprio administrador alterar a própria senha e demais dados do perfil.
