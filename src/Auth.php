@@ -1,16 +1,27 @@
 <?php
 class Auth {
+    /** Retorna o usuário autenticado (payload do JWT + dados atuais do banco) ou nega a requisição. */
     public static function user(): array {
+        $u = self::optionalUser();
+        if ($u === null) self::deny(401, 'Token inválido ou expirado');
+        return $u;
+    }
+
+    /** Igual a user(), porém retorna null quando não há sessão válida. */
+    public static function optionalUser(): ?array {
         $hdr = $_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
-        if (!str_starts_with($hdr, 'Bearer ')) self::deny(401, 'Token ausente');
-        $c = require __DIR__ . '/../config/config.php';
-        $payload = Jwt::decode(substr($hdr, 7), $c['jwt_secret']);
-        if (!$payload) self::deny(401, 'Token inválido ou expirado');
-        $st = Database::pdo()->prepare('SELECT role, status FROM users WHERE id = ?');
+        if (!str_starts_with($hdr, 'Bearer ')) return null;
+        $payload = Jwt::decode(substr($hdr, 7), (string)Config::get('jwt_secret'));
+        if (!$payload) return null;
+
+        $st = Database::pdo()->prepare('SELECT role, status, name, email FROM users WHERE id = ?');
         $st->execute([$payload['sub']]);
         $user = $st->fetch();
-        if (!$user || $user['status'] !== 'ACTIVE') self::deny(401, 'Conta inativa ou inexistente');
-        $payload['role'] = $user['role'];
+        if (!$user || $user['status'] !== 'ACTIVE') return null;
+
+        $payload['role']  = $user['role'];
+        $payload['name']  = $user['name'];
+        $payload['email'] = $user['email'];
         return $payload;
     }
 

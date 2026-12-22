@@ -1,67 +1,158 @@
 # Controle de Frota
 
-Aplicação PHP com painel administrativo, área do motorista, viagens, checklists,
-inspeções de manutenção e relatórios. Não utiliza Composer nem um processo de build.
+Aplicação web em **PHP 8 + MySQL/MariaDB + JavaScript puro** para gestão de frota:
+painel administrativo, área do revisor, área do motorista (mobile-first), viagens,
+checklists de saída/retorno, inspeções, manutenção, revisões por quilometragem,
+localização do veículo e relatórios com gráficos e exportação CSV.
 
-## Interface e teste local
+Não utiliza Composer, framework nem processo de build: basta publicar os arquivos.
 
-Os dois painéis compartilham `public/assets/ui.css` e `public/assets/ui.js`.
-A interface inclui navegação lateral em telas grandes, busca por placa/marca/modelo,
-filtro por situação, indicador de quilometragem até a revisão, modo escuro e controles
-adaptados ao celular. Os diálogos permitem foco por teclado e fechamento por Escape.
-Publique a pasta `public/assets` junto com as páginas HTML.
+---
 
-Para instalar em uma pasta de desenvolvimento no Ubuntu/WSL:
+## Mapa do projeto
 
-```bash
-bash setup-wsl.sh
-bash start-wsl.sh
+```
+├── public/                     # DocumentRoot do Apache (única pasta exposta)
+│   ├── index.html              # Painel (login, frota, motoristas, manutenção, relatórios)
+│   ├── motorista.html          # Área do motorista (login, cadastro, check-in, checklist, rota)
+│   ├── index.php               # Front controller / roteador da API JSON
+│   ├── .htaccess               # Rewrite para index.php + header Authorization
+│   └── assets/
+│       ├── css/base.css        # Design system: tokens, tema claro/escuro, componentes
+│       ├── css/admin.css       # Layout e componentes do painel
+│       ├── css/driver.css      # Layout mobile-first do motorista
+│       ├── js/core.js          # Sessão/refresh de token, API, ícones, modais, toasts, tema
+│       ├── js/admin.js         # Lógica do painel administrativo/revisor
+│       └── js/driver.js        # Lógica da área do motorista
+├── src/
+│   ├── Config.php              # Carrega config/config.php e padrões (jwt_ttl, db_port)
+│   ├── Database.php            # Conexão PDO + geração de UUID v4
+│   ├── Jwt.php                 # JWT HS256 (emissão, validação estrita de header/payload)
+│   ├── Auth.php                # Autenticação, papéis e verificação de usuário ativo no banco
+│   ├── Validate.php            # E-mail, placa (antiga/Mercosul), textos, inteiros, senha
+│   ├── Inspection.php          # Lista canônica dos 17 itens do check-up técnico
+│   └── controllers/            # Regras de negócio por domínio (respostas JSON)
+│       ├── AuthController.php      # login (com limite de tentativas), register, refresh, me
+│       ├── VehicleController.php   # frota, disponíveis, CRUD, ativar/inativar, revisão
+│       ├── TripController.php      # check-in, viagem ativa, registro de localização
+│       ├── ChecklistController.php # saída/retorno, bloqueio automático, revisão vencida
+│       ├── ReviewerController.php  # fila de manutenção, inspeção, validação, liberação
+│       ├── DriverController.php    # listar/aprovar/rejeitar/reativar motoristas
+│       ├── UserController.php      # cadastro/edição de motoristas e revisores
+│       └── ReportController.php    # 12 relatórios agregados
+├── config/
+│   ├── config.example.php      # Modelo de configuração local (copiar para config.php)
+│   └── config.template.php     # Modelo para automação de implantação
+├── bin/
+│   ├── create_admin.php        # Cria o primeiro administrador (CLI, senha oculta no terminal)
+│   └── seed.php                # Dados de demonstração (apenas desenvolvimento)
+├── cron/tick.php               # Bloqueia veículos disponíveis com revisão vencida (CLI)
+├── migrations/
+│   └── 001_create_inspections.sql  # Tabela de inspeções para instalações antigas
+├── schema.sql                  # Esquema completo (inclui inspections e índices)
+├── dev-router.php              # Roteador para o servidor embutido do PHP
+├── setup-wsl.sh / start-wsl.sh # Instalação/execução local em Ubuntu/WSL
+├── apache/fleet.conf           # Exemplo de VirtualHost
+└── tests/
+    ├── unit.php                # Testes unitários (JWT, Inspection)
+    ├── fixture.php             # Apoio aos testes de integração
+    └── integration.mjs         # Testes de integração via API (Node 18+)
 ```
 
-O instalador configura PHP e MariaDB, cria um banco local separado e solicita a conta
-de administrador. O painel fica em `http://localhost:8080`. O arquivo `dev-router.php`
-atende as páginas e os assets no servidor de desenvolvimento do PHP.
+### Papéis e fluxos
+
+- **Administrativo (`ADMIN`)**: frota (cadastrar/editar/inativar/reativar, enviar para revisão),
+  motoristas (aprovar/rejeitar/desativar/reativar), cadastro de revisores, relatórios.
+- **Revisor (`REVIEWER`)**: frota (somente leitura + enviar para revisão), fila de manutenção,
+  inspeção com check-up de 17 itens, validação de checklists, liberação do veículo.
+- **Motorista (`DRIVER`)**: auto-cadastro pendente de aprovação, check-in em veículo disponível,
+  checklist de saída, acompanhamento da rota com mapa e envio de localização, checklist de retorno
+  com odômetro final.
+- **Regras automáticas**: checklist reprovado bloqueia o veículo para manutenção; retorno acima do
+  limite de revisão coloca o veículo em `AWAITING_REVISION`; inspeção aprovada de revisão atualiza o
+  marco de quilometragem e libera o veículo.
+
+### API (JSON, autenticação `Authorization: Bearer <token>`)
+
+| Método | Rota | Papel | Descrição |
+| --- | --- | --- | --- |
+| GET | `/health` | público | `{ok, db, version}` |
+| POST | `/auth/register` | público | Cadastro de motorista (status `PENDING`) |
+| POST | `/auth/login` | público | Login; retorna token, validade e dados do usuário (5 tentativas/10 min por IP+e-mail) |
+| POST | `/auth/refresh` | autenticado | Renova o token de usuário ativo |
+| GET | `/auth/me` | autenticado | Usuário atual |
+| GET | `/vehicles` | ADMIN, REVIEWER | Lista com último motorista/revisor e última localização |
+| POST | `/vehicles` | ADMIN | Cadastro (valida placa, ano, hodômetro e intervalo de revisão) |
+| PATCH | `/vehicles/{id}` | ADMIN | Edição (bloqueia mudança de hodômetro em rota) |
+| GET | `/vehicles/available` | DRIVER | Veículos disponíveis para check-in |
+| PATCH | `/vehicles/{id}/activate` \| `inactivate` \| `send-to-review` | ADMIN / ADMIN,REVIEWER | Transições de estado |
+| GET | `/trips/active` | DRIVER | Viagem ativa e se já houve checklist de saída |
+| POST | `/trips/check-in` | DRIVER | Inicia viagem (transacional, serializado por motorista) |
+| POST | `/trips/{id}/location` | DRIVER | Registra latitude/longitude/velocidade da viagem ativa |
+| POST | `/trips/{id}/checklist` | DRIVER | Checklist `DEPARTURE` ou `RETURN` |
+| GET | `/drivers` | ADMIN | Lista motoristas |
+| PATCH | `/drivers/{id}/approve` \| `reject` | ADMIN | Aprovar/reativar ou rejeitar/desativar |
+| GET/POST | `/users?role=DRIVER\|REVIEWER` · `/users` | ADMIN | Consultar/cadastrar usuários |
+| PATCH | `/users/{id}` | ADMIN | Editar nome, contato, CNH e senha |
+| GET | `/maintenance/queue` | REVIEWER | Fila de manutenção/revisão |
+| GET | `/vehicles/{id}/inspection` | REVIEWER | Dados da inspeção |
+| PATCH | `/checklists/{id}/validate` | REVIEWER | Aprovar/reprovar checklist |
+| PATCH | `/vehicles/{id}/release` | REVIEWER | Registra inspeção e libera (ou mantém bloqueado) |
+| GET | `/reports/{tipo}` | ADMIN | Relatórios: `summary`, `by-driver`, `by-vehicle`, `by-hour`, `by-day`, `by-week`, `by-month`, `revisions`, `driver-vehicle`, `driver-detail`, `vehicle-detail`, `reviewer-detail` |
+
+---
+
+## Interface
+
+- **Design system próprio** em CSS (sem dependências): tokens de cor, tema claro/escuro persistido,
+  tipografia do sistema, ícones SVG inline, sombras e transições suaves.
+- **Painel**: login em tela dividida; shell com sidebar fixa no desktop e menu off-canvas no celular;
+  cartões de estatística clicáveis que filtram a frota; busca sem acento; cartões de veículo com
+  medidor de revisão, histórico e link da última localização no mapa; tabela de motoristas; fila de
+  inspeção com modal de check-up e barra de progresso; relatórios com gráficos de barras, impressão
+  dedicada e exportação CSV (`;` + BOM para Excel pt-BR).
+- **Motorista**: layout mobile-first com indicador de etapas, lista de veículos, confirmação de
+  check-in, checklist com slider de combustível, toggles e odômetro final validado, tela "em rota"
+  com cronômetro, mapa e compartilhamento de localização a cada 45 s, além de cadastro próprio.
+- **Feedback consistente**: toasts, diálogos de confirmação, estados vazios, spinners, foco visível,
+  fechamento por Escape/clique no fundo e respeito a `prefers-reduced-motion`.
+- **Sessão**: renovação automática do JWT antes de expirar e redirecionamento para login se a conta
+  for desativada.
+
+Todos os assets ficam em `public/assets`; publique a pasta `public` inteira. O `.htaccess` entrega
+arquivos estáticos diretamente e envia o restante para `index.php`.
+
+---
 
 ## Requisitos e instalação
 
-- PHP 8.1 ou superior com PDO MySQL.
-- MySQL 8 ou MariaDB 10.11; testes desta revisão executados com PHP 8.2 e MariaDB 10.11.
-- Apache com `mod_rewrite`, `mod_dir` e `AllowOverride All` no diretório público.
+- PHP 8.1+ com PDO MySQL e extensão `pdo_mysql`.
+- MySQL 8 ou MariaDB 10.11+.
+- Apache com `mod_rewrite` e `AllowOverride All` no diretório público (ou Nginx equivalente).
 
-1. Importe `schema.sql` no banco: `mysql -u root -p < schema.sql`.
-2. Copie `config/config.example.php` para `config/config.php` e preencha as credenciais
-   de um usuário do banco com acesso ao banco `fleet`. O arquivo local é ignorado pelo Git.
-   A porta opcional `db_port` tem padrão 3306.
-3. Gere `jwt_secret` com `php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"`.
-4. Ajuste `apache/fleet.conf`: substitua `__SERVER_NAME__` e `__APP_DIR__`.
-   O DocumentRoot deve apontar para `public/`.
-5. Execute `php bin/create_admin.php` para criar o administrador.
+1. Importe `schema.sql`: `mysql -u root -p < schema.sql`.
+2. Copie `config/config.example.php` para `config/config.php` e preencha as credenciais do banco.
+   Opcionais: `db_port` (padrão `3306`) e `jwt_ttl` (padrão `3600` segundos; mínimo 300).
+3. Gere `jwt_secret`: `php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"`.
+4. Ajuste `apache/fleet.conf` (`__SERVER_NAME__`, `__APP_DIR__`); o DocumentRoot deve ser `public/`.
+5. Crie o administrador: `php bin/create_admin.php` (a senha não aparece no terminal quando há TTY).
 6. Acesse `/` para administração/revisão e `/motorista.html` para o motorista.
-7. Configure o cron: `* * * * * php /caminho/transporte/cron/tick.php`.
+7. Agende o cron: `* * * * * php /caminho/transporte/cron/tick.php`.
 
-Use HTTPS na implantação. `bin/seed.php` cria uma conta com senha conhecida e serve
-apenas para desenvolvimento. Não existe `install.sh` neste repositório.
+Use HTTPS em produção. `bin/seed.php`, `bin/create_admin.php` e `cron/tick.php` recusam execução via web.
+`setup-wsl.sh`/`start-wsl.sh` instalam um ambiente de desenvolvimento separado no Ubuntu/WSL;
+`dev-router.php` atende páginas, assets e API no servidor embutido (`http://localhost:8080`).
 
 ## Atualizar uma instalação existente
 
-Faça backup do banco. No banco usado pela aplicação, execute:
+Faça backup do banco e aplique a migração da tabela de inspeções, se ainda não existir:
 
 ```sh
 mysql -u fleet_app -p fleet < migrations/001_create_inspections.sql
 ```
 
-A migração adiciona a tabela de inspeções ausente no esquema anterior, sem alterar
-os registros existentes. `CREATE TABLE IF NOT EXISTS` permite reaplicá-la; se sua
-instalação já possui uma tabela `inspections` criada manualmente, compare sua estrutura
-com a migração antes da atualização, pois ela não modifica uma tabela existente.
-
-Publique PHP e HTML da mesma revisão juntos: o servidor agora exige os 17 itens do
-check-up, com valores `OK`, `NOK` ou `NA`, e o painel exige uma escolha para cada item.
-Atualize a página se ela estava aberta durante a implantação.
-
-Uma inspeção aprovada de manutenção não dispensa a revisão por quilometragem: se o
-limite estiver vencido, o veículo passa para `AWAITING_REVISION`. A inspeção de revisão
-aprovada atualiza o marco de quilometragem e libera o veículo.
+`CREATE TABLE IF NOT EXISTS` permite reaplicá-la. Publique PHP, HTML e a pasta `assets` juntos e
+atualize a página que estiver aberta. Os índices extras do `schema.sql` valem para novas instalações.
 
 ## Testes
 
@@ -70,31 +161,28 @@ php tests/unit.php
 node tests/integration.mjs
 ```
 
-A integração requer Node.js 18+ e um servidor MySQL/MariaDB de teste. Configure
-`TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_USER` e `TEST_DB_PASSWORD` quando necessário.
-O usuário de teste precisa criar e excluir bancos. O teste cria um banco aleatório
-`fleet_test_*`, uma cópia temporária da aplicação e dois servidores PHP locais;
-ao terminar, encerra os servidores e remove apenas seus próprios dados temporários.
-Não usa `config/config.php` nem o banco da aplicação.
+- `unit.php`: JWT (assinatura, expiração, algoritmo, payload) e lista de inspeção.
+- `integration.mjs`: requer MySQL/MariaDB de teste e Node 18+; cria um banco temporário
+  `fleet_test_*`, sobe dois servidores PHP e cobre login, revogação de token, permissões, JSON
+  inválido, concorrência de check-in, checklists, manutenção, inspeções, revisão vencida e relatórios.
+  Variáveis opcionais: `TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_USER`, `TEST_DB_PASSWORD`, `PHP_BIN`,
+  `PHP_EXTENSION_DIR`.
+- A interface foi validada com servidor de API simulado em Chrome headless (login, filtros, modais,
+  relatórios, inspeção, checklist e cadastro), sem erros de console.
 
-`PHP_BIN` permite indicar o executável PHP. Para PHP portátil no Windows,
-`PHP_EXTENSION_DIR` aponta para a pasta `ext` e habilita `pdo_mysql`.
+## Boas práticas de segurança já aplicadas
 
-Os testes cobrem tokens, revogação de acesso, permissões, requisições JSON inválidas,
-check-ins concorrentes, ordem e validação de checklists, manutenção, inspeções,
-reativação, revisão vencida e execução dos relatórios agregados.
+- Senhas com bcrypt (custo 12) e rehash automático; e-mail normalizado; validação de tamanhos.
+- JWT HS256 com validação de algoritmo, emissor de expiração inteira, papel permitido e verificação
+  do usuário no banco a cada requisição (token revogado ao inativar a conta).
+- Limite de tentativas de login (arquivo temporário por IP + e-mail, 5 falhas em 10 min → HTTP 429).
+- Transações com `SELECT ... FOR UPDATE` em check-in, checklists, inspeção e transições de estado.
+- Cabeçalhos de segurança na API (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `no-store`),
+  erros internos sem vazamento de detalhes e validação de entrada em todos os cadastros.
 
-## Próximas melhorias identificadas
+## Próximas melhorias sugeridas
 
-- Validar de forma consistente e-mails, tamanhos de texto, placas e campos numéricos
-  em todos os cadastros, incluindo edição de hodômetro durante viagens.
-- Adicionar limitação de tentativas no login e política de renovação de sessão.
-- Separar totais dos relatórios detalhados da listagem limitada a 200 registros;
-  hoje os totais desses relatórios representam somente a lista retornada.
-- Criar índices/constraints adicionais e uma migração de saneamento para possíveis
-  viagens ativas e checklists duplicados já existentes antes desta revisão.
-- Testar interface em dispositivos móveis e falhas de rede; consolidar mensagens
-  de erro e retirar duplicação de HTML/JavaScript.
-
-Esta revisão prioriza falhas confirmadas de autenticação, instalação e operação.
-Os itens acima permanecem fora do conjunto de correções atual.
+- Testes automatizados de UI (ex.: Playwright) e pipeline CI executando unit/integration.
+- Alertas de emergência/panne usando a tabela `alerts` já existente e notificações em tempo real.
+- Refresh token persistido/rotativo e logout no servidor (hoje o JWT é stateless).
+- Paginação e exportação no servidor para grandes volumes de relatórios.

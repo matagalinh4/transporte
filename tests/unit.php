@@ -1,6 +1,7 @@
 <?php
 require __DIR__ . '/../src/Jwt.php';
 require __DIR__ . '/../src/Inspection.php';
+require __DIR__ . '/../src/Validate.php';
 $count = 0;
 function check(string $name, bool $ok): void {
     global $count;
@@ -28,4 +29,11 @@ foreach (['', 'abc', 'a.b.c', 'a.b.c.d'] as $token) check('Token malformado: '.$
 check('Inspeção incompleta', !Inspection::validItems(['Freios'=>'OK']));
 check('Inspeção não preenchida', !Inspection::validItems(array_fill_keys(Inspection::ITEMS, null)));
 check('Inspeção preenchida', Inspection::validItems(array_fill_keys(Inspection::ITEMS, 'OK')));
+check('Placa antiga normalizada', Validate::plate('abc-1234'));
+check('Placa Mercosul', Validate::plate('ABC1D23'));
+check('Placa inválida rejeitada', !Validate::plate('AB1234') && !Validate::plate('1234567'));
+check('E-mail normalizado', Validate::normalizeEmail('  Usuario@Exemplo.COM ') === 'usuario@exemplo.com');
+check('E-mail válido', Validate::email('a@b.com') && !Validate::email('invalido'));
+check('Inteiro estrito', Validate::toInt('42') === 42 && Validate::toInt(7) === 7 && Validate::toInt('4.2') === null && Validate::toInt('abc') === null);
+check('Senha entre 6 e 72', Validate::password('123456') && !Validate::password('12345') && !Validate::password(str_repeat('a', 73)));
 echo "PASS: $count verificações unitárias\n";

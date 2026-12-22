@@ -2,394 +2,155 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0b2a3a">
 <title>Frota — Motorista</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230c8a92'/%3E%3Cpath d='M14 40h5V22H11v18h3Zm4 0h10V22H18v18Zm22 0h4a2 2 0 0 0 2-2v-5l-6-6h-7v13h3m-1 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm10 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script>try{if(localStorage.getItem('fleet_theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
-<style>
-  :root{
-    --bg:#f1f5f9; --panel:#fff; --line:#e2e8f0; --ink:#0f172a; --muted:#64748b;
-    --accent:#2563eb; --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444; --card:#fff;
-  }
-  html.dark{
-    --bg:#0f172a; --panel:#1e293b; --card:#1e293b; --line:#334155; --ink:#e2e8f0; --muted:#94a3b8;
-  }
-  html.dark .drawer-item:hover{background:#0f172a}
-  html.dark .area-tag{background:rgba(37,99,235,.18);border-color:#2563eb;color:#93c5fd}
-  html.dark .tag{background:rgba(37,99,235,.25);color:#93c5fd}
-  html.dark .msg.err{background:rgba(239,68,68,.18);color:#fca5a5}
-  html.dark .msg.ok{background:rgba(34,197,94,.18);color:#86efac}
-  html.dark .toggle button.on-yes{background:rgba(34,197,94,.2);color:#86efac}
-  html.dark .toggle button.on-no{background:rgba(239,68,68,.2);color:#fca5a5}
-  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh}
-  .wrap{max-width:480px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
-  .hidden{display:none!important}
-
-  header{display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid var(--line)}
-  header .t{font-size:15px;font-weight:700}
-  .logout{background:transparent;border:1px solid var(--line);color:var(--muted);padding:7px 12px;border-radius:8px;font-size:13px;cursor:pointer}
-  .hamburger{background:transparent;border:0;color:var(--ink);font-size:22px;cursor:pointer;line-height:1;padding:2px 8px}
-  .hamburger-fixed{position:fixed;top:14px;left:14px;z-index:90;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;width:42px;height:42px;box-shadow:0 2px 10px rgba(15,23,42,.12)}
-  .drawer{position:fixed;inset:0;z-index:100}.drawer.hidden{display:none}
-  .drawer-bg{position:absolute;inset:0;background:rgba(0,0,0,.6)}
-  .drawer-panel{position:absolute;top:0;left:0;bottom:0;width:78%;max-width:300px;background:var(--panel);box-shadow:2px 0 24px rgba(0,0,0,.5);padding:16px;display:flex;flex-direction:column;gap:4px}
-  .drawer-head{font-weight:700;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;padding:6px 10px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
-  .drawer-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:transparent;border:0;padding:15px 12px;border-radius:10px;font-size:16px;font-weight:600;color:var(--ink);cursor:pointer}
-  .drawer-item:hover{background:#f1f5f9}.drawer-item.danger{color:#b91c1c}
-
-  main{flex:1;padding:18px}
-  h2{font-size:20px;margin-bottom:4px}
-  .sub{color:var(--muted);font-size:14px;margin-bottom:18px}
-  .area-tag{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:700;color:var(--accent);background:#eff6ff;border:1px solid #bfdbfe;border-radius:11px;padding:13px 15px;margin-bottom:10px}
-  .area-tag .ico{font-size:20px}
-  .btn-back{width:100%;margin-top:12px;background:transparent;border:1px solid var(--line);color:var(--muted);padding:12px;border-radius:11px;font-size:14px;font-weight:600;cursor:pointer}
-  .btn-back:hover{color:var(--ink);border-color:var(--muted)}
-
-  label{display:block;font-size:14px;font-weight:600;margin:16px 0 8px}
-  input,textarea{width:100%;padding:14px;border:1px solid var(--line);border-radius:11px;font-size:16px;background:var(--panel);color:var(--ink);outline:none}
-  input:focus,textarea:focus{border-color:var(--accent)}
-  textarea{min-height:70px;resize:vertical}
-
-  .btn{width:100%;padding:16px;border:0;border-radius:12px;background:var(--accent);color:#fff;font-size:16px;font-weight:700;cursor:pointer;margin-top:18px}
-  .btn:active{transform:scale(.99)} .btn:disabled{opacity:.5}
-  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
-  .btn.danger{background:var(--danger)}
-
-  .msg{margin-top:14px;font-size:14px;padding:12px;border-radius:10px;display:none}
-  .msg.err{display:block;background:#fee2e2;color:#b91c1c}
-  .msg.ok{display:block;background:#dcfce7;color:#15803d}
-
-  .vlist{display:flex;flex-direction:column;gap:12px}
-  .vitem{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;cursor:pointer}
-  .vitem:active{border-color:var(--accent)}
-  .vitem .plate{font-size:18px;font-weight:700;letter-spacing:.5px}
-  .vitem .model{color:var(--muted);font-size:14px;margin-top:2px}
-  .vitem .km{color:var(--muted);font-size:13px;margin-top:8px}
-
-  .trip-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;text-align:center;margin-bottom:8px}
-  .trip-card .plate{font-size:26px;font-weight:800;letter-spacing:1px}
-  .trip-card .model{color:var(--muted);margin-top:4px}
-  .mapbox{margin:8px 0 14px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}
-  .mapbox iframe{display:block;width:100%;height:240px;border:0}
-  .mapstate{padding:18px 14px;text-align:center;color:var(--muted);font-size:14px}
-  .maphead{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
-  .maphead .lbl{font-size:13px;font-weight:700;color:var(--ink)}
-  .maphead .refresh{background:transparent;border:1px solid var(--line);color:var(--muted);font-size:12px;padding:5px 10px;border-radius:8px;cursor:pointer}
-  .maphead .refresh:active{transform:scale(.97)}
-  .tag{display:inline-block;background:#dbeafe;color:#1d4ed8;font-size:12px;font-weight:700;padding:5px 12px;border-radius:20px;margin-top:12px;text-transform:uppercase;letter-spacing:.5px}
-  .hist{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 14px;margin-top:14px}
-  .hist>div{padding:11px 0;border-bottom:1px solid var(--line)}
-  .hist>div:last-child{border-bottom:0}
-  .hist .lbl{font-size:12px;color:var(--muted)}
-  .hist .who{font-size:15px;font-weight:600;margin-top:2px}
-  .hist .when{font-size:12px;color:var(--muted);margin-top:1px}
-
-  .fuel-val{float:right;color:var(--accent);font-weight:700}
-  input[type=range]{padding:0;accent-color:var(--accent)}
-
-  .toggle{display:flex;gap:10px;margin-top:8px}
-  .toggle button{flex:1;padding:13px;border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:11px;font-size:15px;font-weight:600;cursor:pointer}
-  .toggle button.on-yes{background:#dcfce7;border-color:var(--ok);color:#15803d}
-  .toggle button.on-no{background:#fee2e2;border-color:var(--danger);color:#b91c1c}
-
-  .center{text-align:center;color:var(--muted);padding:40px 10px}
-  .overlay{position:fixed;inset:0;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:24px;z-index:120}
-  .cmodal{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;max-width:360px;width:100%}
-  .cmodal h3{font-size:17px;margin-bottom:8px}
-  .cmodal p{color:var(--muted);font-size:14px;line-height:1.5;margin-bottom:18px}
-  .cmodal .foot{display:flex;gap:10px}
-  .cmodal .foot button{flex:1}
-  .result{text-align:center;padding:30px 10px}
-  .result .icon{font-size:46px}
-  .result h3{margin:12px 0 6px;font-size:20px}
-  .result p{color:var(--muted)}
-</style>
-<link rel="stylesheet" href="/assets/ui.css">
-<script src="/assets/ui.js" defer></script>
+<link rel="stylesheet" href="/assets/css/base.css">
+<link rel="stylesheet" href="/assets/css/driver.css">
 </head>
 <body class="driver">
-<div class="wrap">
 
-  <button class="hamburger hamburger-fixed" id="hamburgerLogin" aria-label="Menu">☰</button>
-
-  <!-- LOGIN -->
-  <div id="loginView" style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:24px">
-    <div class="driver-intro"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true">F</span>Controle de Frota</div><h1>Pronto para<br>o próximo caminho?</h1></div><div class="area-tag">Área do Motorista</div>
-    <p class="sub">Entre para iniciar sua rota</p>
-    <label for="email">E-mail</label>
-    <input id="email" type="email" autocomplete="username" placeholder="voce@empresa.com">
-    <label for="password">Senha</label>
-    <input id="password" type="password" autocomplete="current-password" placeholder="••••••••">
-    <button id="loginBtn" class="btn">Entrar</button>
-    <button id="backToAreas" class="btn-back">← Não é motorista? Escolher outra área</button>
-    <div id="loginMsg" class="msg" role="status" aria-live="polite"></div>
-  </div>
-
-  <div id="menuDrawer" class="drawer hidden">
-    <div class="drawer-bg" id="drawerBg"></div>
-    <div class="drawer-panel">
-      <div class="drawer-head">Navegação</div>
-      <button class="drawer-item" data-go="motorista"><span>🚚</span> Motorista</button>
-      <button class="drawer-item" data-go="revisor"><span>🔧</span> Revisor</button>
-      <button class="drawer-item" data-go="admin"><span>📊</span> Administrativo</button>
-      <button class="drawer-item" data-go="theme"><span id="themeIco">🌙</span> <span id="themeLbl">Modo escuro</span></button>
-      <button class="drawer-item danger" data-go="sair"><span>🚪</span> Sair</button>
-    </div>
-  </div>
-
-  <div id="confModal" class="overlay hidden"><div class="cmodal">
-    <h3>Trocar de área</h3>
-    <p id="confMsg"></p>
-    <div class="foot"><button class="btn ghost" id="confNo">Não</button><button class="btn" id="confYes" style="margin-top:0">Sim</button></div>
-  </div></div>
-
-  <!-- APP -->
-  <div id="appView" class="hidden" style="flex:1;display:flex;flex-direction:column">
-    <header>
-      <div class="t"><button class="hamburger" id="hamburger" aria-label="Menu">☰</button> <span>Minha jornada</span></div>
+  <!-- ================= LOGIN / CADASTRO ================= -->
+  <div id="loginView" class="drv-shell">
+    <header class="drv-login-top">
+      <div class="brand-lockup">
+        <span class="brand-mark"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17h4V5H2v12h3"/><path d="M14 9h4l4 4v4h-2"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg></span>
+        <div>Controle de Frota<small>Área do motorista</small></div>
+      </div>
+      <button class="btn btn-secondary btn-icon theme-toggle" type="button" data-theme-toggle aria-label="Alternar tema">
+        <svg class="i moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <svg class="i sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+      </button>
     </header>
-    <main id="content"><div class="center">Carregando...</div></main>
+
+    <main class="drv-login-main">
+      <section class="drv-hero">
+        <div class="eyebrow">Sua jornada</div>
+        <h1>Pronto para<br><span>o próximo caminho?</span></h1>
+        <p>Inicie sua rota, faça o checklist do veículo e mantenha tudo em dia.</p>
+      </section>
+
+      <section class="drv-card card">
+        <div id="loginBox">
+          <div class="area-tag">Área do Motorista</div>
+          <h2>Entrar</h2>
+          <p class="drv-sub">Use seu e-mail e senha para começar.</p>
+          <form id="loginForm" novalidate>
+            <div class="drv-field">
+              <label for="email">E-mail</label>
+              <div class="input-wrap">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+                <input id="email" type="email" autocomplete="username" placeholder="voce@empresa.com" required>
+              </div>
+            </div>
+            <div class="drv-field">
+              <label for="password">Senha</label>
+              <div class="input-wrap">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <input id="password" class="has-peek" type="password" autocomplete="current-password" placeholder="••••••••" required>
+                <button class="peek" id="togglePass" type="button" aria-label="Mostrar senha" tabindex="-1"></button>
+              </div>
+            </div>
+            <button id="loginBtn" class="btn btn-lg btn-block" type="submit">Entrar</button>
+            <button class="link-btn" id="showRegister" type="button">Primeiro acesso? Criar cadastro</button>
+            <div id="loginMsg" class="alert hidden" role="alert"></div>
+          </form>
+        </div>
+
+        <div id="registerBox" class="hidden">
+          <h2>Criar cadastro</h2>
+          <p class="drv-sub">Preencha seus dados. O administrador precisa aprovar seu acesso antes do primeiro login.</p>
+          <form id="registerForm" novalidate>
+            <div class="drv-field">
+              <label for="regName">Nome completo</label>
+              <input id="regName" type="text" maxlength="120" autocomplete="name" placeholder="Seu nome" required>
+            </div>
+            <div class="drv-field">
+              <label for="regEmail">E-mail</label>
+              <input id="regEmail" type="email" maxlength="160" autocomplete="email" placeholder="voce@empresa.com" required>
+            </div>
+            <div class="drv-field">
+              <label for="regPass">Senha</label>
+              <input id="regPass" type="password" maxlength="72" autocomplete="new-password" placeholder="mínimo 6 caracteres" required>
+            </div>
+            <div class="drv-field">
+              <label for="regPhone">Telefone (WhatsApp)</label>
+              <input id="regPhone" type="text" maxlength="20" inputmode="tel" autocomplete="tel" placeholder="55759...">
+            </div>
+            <div class="drv-field">
+              <label for="regLicense">CNH</label>
+              <input id="regLicense" type="text" maxlength="30" autocomplete="off" placeholder="Número da CNH">
+            </div>
+            <button id="registerBtn" class="btn btn-lg btn-block" type="submit">Enviar cadastro</button>
+            <button class="link-btn" id="showLogin" type="button">Já tenho conta — Entrar</button>
+            <div id="registerMsg" class="alert hidden" role="status"></div>
+          </form>
+        </div>
+      </section>
+
+      <button class="link-btn drv-back-index" id="backToAreas" type="button">Sou administrador ou revisor — ir para o painel</button>
+    </main>
   </div>
 
-</div>
+  <!-- ================= APLICAÇÃO ================= -->
+  <div id="appView" class="drv-app hidden">
+    <header class="drv-topbar">
+      <button class="btn btn-secondary btn-icon" id="menuBtn" type="button" aria-label="Abrir menu">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+      </button>
+      <div class="drv-topbar-title"><strong>Minha jornada</strong><span id="userLine">—</span></div>
+      <button class="btn btn-secondary btn-icon theme-toggle" type="button" data-theme-toggle aria-label="Alternar tema">
+        <svg class="i moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <svg class="i sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+      </button>
+    </header>
+    <main class="drv-content" id="content">
+      <div class="loading-block"><div class="spinner"></div><span>Carregando…</span></div>
+    </main>
+  </div>
 
-<script>
-(function(){
-  const $=id=>document.getElementById(id);
-  const token=()=>localStorage.getItem('fleet_token');
-  const role=()=>localStorage.getItem('fleet_role');
-  let form={tiresOk:true,hasBodyDamage:false};
+  <!-- menu lateral -->
+  <div id="menuDrawer" class="drawer hidden">
+    <div class="drawer-backdrop" id="drawerBg"></div>
+    <aside class="drawer-panel" aria-label="Menu">
+      <div class="drawer-head">
+        <div class="brand-lockup">
+          <span class="brand-mark"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17h4V5H2v12h3"/><path d="M14 9h4l4 4v4h-2"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg></span>
+          <div>Controle de Frota<small>Área do motorista</small></div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;padding:10px 10px 14px">
+        <div class="avatar" id="drawerAvatar">M</div>
+        <div style="min-width:0">
+          <strong id="drawerName" style="display:block;font-size:13.5px">Motorista</strong>
+          <span id="drawerEmail" class="muted" style="display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+        </div>
+      </div>
+      <div class="drawer-sep"></div>
+      <button class="drawer-item active" type="button" data-go="motorista">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17h4V5H2v12h3"/><path d="M14 9h4l4 4v4h-2"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg> Motorista
+      </button>
+      <button class="drawer-item" type="button" data-go="revisor">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg> Revisor
+      </button>
+      <button class="drawer-item" type="button" data-go="admin">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg> Administrativo
+      </button>
+      <div class="drawer-sep"></div>
+      <button class="drawer-item" type="button" data-go="theme">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg> <span data-theme-label>Modo escuro</span>
+      </button>
+      <button class="drawer-item danger" type="button" data-go="sair">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg> Sair
+      </button>
+    </aside>
+  </div>
 
-  async function api(path,opts={}){
-    const headers=Object.assign({'Content-Type':'application/json'},opts.headers||{});
-    if(token()) headers['Authorization']='Bearer '+token();
-    const res=await fetch(path,Object.assign({},opts,{headers}));
-    let data={}; try{data=await res.json();}catch(e){}
-    return {ok:res.ok,status:res.status,data};
-  }
-  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+  <div id="toastRoot" class="toast-container" aria-live="polite"></div>
 
-  // LOGIN
-  async function doLogin(){
-    const btn=$('loginBtn'); $('loginMsg').className='msg';
-    const email=$('email').value.trim(), password=$('password').value;
-    if(!email||!password)return loginErr('Preencha e-mail e senha.');
-    btn.disabled=true; btn.textContent='Entrando...';
-    try{
-      const r=await api('/auth/login',{method:'POST',body:JSON.stringify({email,password})});
-      if(!r.ok)return loginErr(r.data.error||'Falha no login.');
-      localStorage.setItem('fleet_token',r.data.accessToken);
-      localStorage.setItem('fleet_role',r.data.role);
-      enterApp();
-    }catch(e){loginErr('Não foi possível conectar.');}
-    finally{btn.disabled=false; btn.textContent='Entrar';}
-  }
-  function loginErr(t){const m=$('loginMsg');m.textContent=t;m.className='msg err';}
-
-  function enterApp(){
-    if(role() && role()!=='DRIVER'){
-      askConfirm('Você está logado como '+(role()==='ADMIN'?'Administrador':'Revisor')+'. Esta é a área do Motorista. Deseja sair da conta atual?',
-        ()=>{ localStorage.removeItem('fleet_token'); localStorage.removeItem('fleet_role'); window.location.href='/index.html'; },
-        ()=>{ window.location.href='/index.html'; });
-      return;
-    }
-    $('hamburgerLogin').style.display='none';
-    $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden');
-    loadState();
-  }
-  let _cYes=null,_cNo=null;
-  function askConfirm(msg,onYes,onNo){ _cYes=onYes||null; _cNo=onNo||null; $('confMsg').textContent=msg; $('confModal').classList.remove('hidden'); }
-  function logout(){ localStorage.removeItem('fleet_token'); localStorage.removeItem('fleet_role'); window.location.href='/index.html'; }
-  function openDrawer(){ $('menuDrawer').classList.remove('hidden'); }
-  function closeDrawer(){ $('menuDrawer').classList.add('hidden'); }
-  function applyTheme(t){
-    const dark=t==='dark';
-    document.documentElement.classList.toggle('dark',dark);
-    if($('themeIco')) $('themeIco').textContent=dark?'☀️':'🌙';
-    if($('themeLbl')) $('themeLbl').textContent=dark?'Modo claro':'Modo escuro';
-  }
-  function toggleTheme(){
-    const dark=!document.documentElement.classList.contains('dark');
-    try{localStorage.setItem('fleet_theme',dark?'dark':'light');}catch(e){}
-    applyTheme(dark?'dark':'light');
-  }
-  function goArea(area){
-    if(area==='theme'){ toggleTheme(); return; }
-    closeDrawer();
-    const loggedIn = !$('appView').classList.contains('hidden');
-    if(area==='sair') return logout();
-    if(area==='motorista'){ return; }
-    if(!loggedIn){ return window.location.href='/index.html'; }
-    const alvo = area==='admin'?'Administrativo':'Revisor';
-    askConfirm('Você está logado como Motorista. Para acessar a área de '+alvo+' é necessário sair da conta atual. Deseja sair agora?',
-      ()=>{ localStorage.removeItem('fleet_token'); localStorage.removeItem('fleet_role'); window.location.href='/index.html'; });
-  }
-
-  // ESTADO PRINCIPAL
-  async function loadState(){
-    $('content').innerHTML='<div class="center">Carregando...</div>';
-    const r=await api('/trips/active');
-    if(r.status===401)return logout();
-    if(!r.ok){$('content').innerHTML='<div class="center">Erro ao carregar.</div>';return;}
-    const trip=r.data.trip;
-    if(!trip) return showVehicles();
-    if(!trip.hasDeparture) return showChecklist(trip,'DEPARTURE');
-    return showInRoute(trip);
-  }
-
-  // 1) escolher veículo
-  let availableVehicles=[];
-  function fmtDate(s){ if(!s)return '—'; const d=new Date(String(s).replace(' ','T')); if(isNaN(d))return '—'; return d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); }
-  async function showVehicles(){
-    const r=await api('/vehicles/available');
-    if(r.status===401)return logout();
-    availableVehicles=(r.data.vehicles)||[];
-    let body='<div class="eyebrow">Sua jornada começa aqui</div><h2>Vamos para a próxima rota?</h2><p class="sub">Toque no veículo para ver os detalhes</p>';
-    if(!availableVehicles.length){ body+='<div class="center">Nenhum veículo disponível no momento.</div>'; }
-    else{
-      body+='<div class="vlist">'+availableVehicles.map(v=>
-        '<button type="button" class="vitem" onclick="DRV.detail(\''+v.id+'\')">'+
-        '<div class="plate">'+esc(v.plate)+'</div>'+
-        '<div class="model">'+esc(v.brand)+' '+esc(v.model)+' · '+esc(v.year)+'</div>'+
-        '<div class="km">'+(+v.current_odometer||0).toLocaleString('pt-BR')+' km</div></button>').join('')+'</div>';
-    }
-    $('content').innerHTML=body;
-  }
-  function detail(id){
-    const v=availableVehicles.find(x=>x.id===id); if(!v)return showVehicles();
-    showVehicleDetail(v);
-  }
-  function showVehicleDetail(v){
-    $('content').innerHTML=
-      '<h2>Confirmar veículo</h2><p class="sub">Revise antes de iniciar a rota</p>'+
-      '<div class="trip-card"><div class="plate">'+esc(v.plate)+'</div>'+
-      '<div class="model">'+esc(v.brand)+' '+esc(v.model)+' · '+esc(v.year)+'</div>'+
-      '<div style="color:var(--muted);font-size:13px;margin-top:10px">'+(+v.current_odometer||0).toLocaleString('pt-BR')+' km</div></div>'+
-      '<div class="hist">'+
-        '<div><div class="lbl">Último motorista</div><div class="who">'+(v.last_driver?esc(v.last_driver):'—')+'</div><div class="when">'+(v.last_driver?fmtDate(v.last_driver_at):'sem registro')+'</div></div>'+
-        '<div><div class="lbl">Último revisor</div><div class="who">'+(v.last_reviewer?esc(v.last_reviewer):'—')+'</div><div class="when">'+(v.last_reviewer?fmtDate(v.last_reviewer_at):'sem registro')+'</div></div>'+
-      '</div>'+
-      '<button class="btn" id="confirmCheckin">Fazer check-in</button>'+
-      '<button class="btn ghost" id="backToList">← Voltar (escolher outro carro)</button>';
-    $('confirmCheckin').addEventListener('click',()=>checkin(v.id));
-    $('backToList').addEventListener('click',showVehicles);
-  }
-  async function checkin(vehicleId){
-    const r=await api('/trips/check-in',{method:'POST',body:JSON.stringify({vehicleId})});
-    if(r.status===401)return logout();
-    if(!r.ok)return alert(r.data.error||'Erro no check-in');
-    loadState();
-  }
-
-  // 2 e 3) checklist (saída ou retorno)
-  function showChecklist(trip,type){
-    form={tiresOk:true,hasBodyDamage:false};
-    const isReturn=type==='RETURN';
-    const title=isReturn?'Checklist de Retorno':'Checklist de Saída';
-    const subt=isReturn?'Confira o veículo antes de devolver':'Confira o veículo antes de sair';
-    let html='<div class="driver-step" aria-label="Etapas da viagem"><span>01 / Veículo</span><span class="'+(!isReturn?'current':'')+'">02 / Saída</span><span class="'+(isReturn?'current':'')+'">03 / Retorno</span></div><h2>'+title+'</h2><p class="sub">'+subt+'</p>'+
-      '<div class="trip-card"><div class="plate">'+esc(trip.plate)+'</div><div class="model">'+esc(trip.brand)+' '+esc(trip.model)+'</div></div>'+
-      '<label>Nível de combustível <span class="fuel-val" id="fuelVal">50%</span></label>'+
-      '<input type="range" id="fuel" min="0" max="100" value="50" oninput="document.getElementById(\'fuelVal\').textContent=this.value+\'%\'">'+
-      '<label>Pneus em bom estado?</label>'+
-      '<div class="toggle" id="tgTires"><button data-v="1" class="on-yes">Sim</button><button data-v="0">Não</button></div>'+
-      '<label>Há avarias na carroceria?</label>'+
-      '<div class="toggle" id="tgDamage"><button data-v="1">Sim</button><button data-v="0" class="on-no">Não</button></div>';
-    if(isReturn){
-      html+='<label>Odômetro final (km)</label><input type="number" id="endOdo" value="'+(trip.start_odometer||0)+'" min="'+(trip.start_odometer||0)+'">';
-    }
-    html+='<label>Observações (opcional)</label><textarea id="notes" placeholder="Ex.: arranhão na porta direita"></textarea>'+
-      '<button class="btn" id="submitChk">'+(isReturn?'Finalizar rota':'Confirmar saída')+'</button>'+
-      '<div id="chkMsg" class="msg"></div>';
-    $('content').innerHTML=html;
-
-    setupToggle('tgTires', v=>form.tiresOk=!!v, 'yes');
-    setupToggle('tgDamage', v=>form.hasBodyDamage=!!v, 'no');
-    $('submitChk').addEventListener('click',()=>submitChecklist(trip,type));
-  }
-  function setupToggle(id,cb,kind){
-    const box=$(id);
-    box.querySelectorAll('button').forEach(b=>{
-      b.addEventListener('click',()=>{
-        box.querySelectorAll('button').forEach(x=>x.className='');
-        const yes=b.getAttribute('data-v')==='1';
-        b.className = yes ? 'on-yes' : 'on-no';
-        cb(yes?1:0);
-      });
-    });
-  }
-  async function submitChecklist(trip,type){
-    const btn=$('submitChk'); const m=$('chkMsg'); m.className='msg';
-    const payload={type,fuelLevel:+$('fuel').value,tiresOk:form.tiresOk,hasBodyDamage:form.hasBodyDamage,notes:$('notes').value.trim()||null};
-    if(type==='RETURN'){ payload.endOdometer=+$('endOdo').value; }
-    btn.disabled=true; btn.textContent='Enviando...';
-    const r=await api('/trips/'+trip.id+'/checklist',{method:'POST',body:JSON.stringify(payload)});
-    btn.disabled=false;
-    if(r.status===401)return logout();
-    if(!r.ok){ m.textContent=r.data.error||'Erro ao enviar.'; m.className='msg err'; btn.textContent=(type==='RETURN'?'Finalizar rota':'Confirmar saída'); return; }
-    if(type==='DEPARTURE'){
-      if(r.data.vehicleStatus==='MAINTENANCE') return showResult('⚠️','Veículo bloqueado','O checklist apontou problema. O veículo foi enviado para manutenção e a rota não foi iniciada.');
-      loadState(); // vai para "em rota"
-    } else {
-      if(r.data.vehicleStatus==='MAINTENANCE') return showResult('🔧','Rota finalizada','O veículo foi enviado para manutenção pelo checklist de retorno.');
-      if(r.data.vehicleStatus==='AWAITING_REVISION') return showResult('🟠','Rota finalizada','O veículo atingiu a quilometragem de revisão e ficará aguardando o revisor.');
-      showResult('✅','Rota finalizada','Veículo devolvido e disponível novamente. Bom trabalho!');
-    }
-  }
-
-  // estado "em rota"
-  function showInRoute(trip){
-    $('content').innerHTML=
-      '<h2>Em rota</h2><p class="sub">Você está dirigindo este veículo</p>'+
-      '<div class="trip-card"><div class="plate">'+esc(trip.plate)+'</div><div class="model">'+esc(trip.brand)+' '+esc(trip.model)+'</div><div class="tag">Em rota</div></div>'+
-      '<div class="mapbox">'+
-        '<div class="maphead"><span class="lbl">📍 Localização atual</span><button class="refresh" id="mapRefresh">Atualizar</button></div>'+
-        '<div class="mapstate" id="mapState">Obtendo sua localização…</div>'+
-      '</div>'+
-      '<button class="btn" id="finishBtn">Finalizar rota</button>';
-    $('finishBtn').addEventListener('click',()=>showChecklist(trip,'RETURN'));
-    $('mapRefresh').addEventListener('click',locateDriver);
-    locateDriver();
-  }
-  function renderMap(lat,lng){
-    const box=$('mapState'); if(!box)return;
-    const src='https://maps.google.com/maps?q='+lat+','+lng+'&z=16&output=embed';
-    box.outerHTML='<iframe id="mapState" title="Localização atual" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="'+src+'"></iframe>';
-  }
-  function mapMsg(t){ const box=$('mapState'); if(box) box.outerHTML='<div class="mapstate" id="mapState">'+t+'</div>'; }
-  function locateDriver(){
-    if(!('geolocation' in navigator)){ mapMsg('Este dispositivo não suporta localização.'); return; }
-    mapMsg('Obtendo sua localização…');
-    navigator.geolocation.getCurrentPosition(
-      p=>renderMap(p.coords.latitude,p.coords.longitude),
-      err=>{
-        if(err.code===1) mapMsg('Permissão de localização negada.<br>Libere o acesso à localização no navegador e toque em Atualizar.');
-        else if(err.code===3) mapMsg('Tempo esgotado ao obter a localização. Toque em Atualizar.');
-        else mapMsg('Não foi possível obter a localização. Toque em Atualizar.');
-      },
-      {enableHighAccuracy:true,timeout:10000,maximumAge:0}
-    );
-  }
-
-  function showResult(icon,title,text){
-    $('content').innerHTML='<div class="result"><div class="icon">'+icon+'</div><h3>'+title+'</h3><p>'+text+'</p><button class="btn ghost" id="backBtn">Voltar ao início</button></div>';
-    $('backBtn').addEventListener('click',loadState);
-  }
-
-  window.DRV={checkin,detail};
-  $('loginBtn').addEventListener('click',doLogin);
-  $('backToAreas').addEventListener('click',()=>{ window.location.href='/index.html'; });
-  $('password').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
-  $('hamburger').addEventListener('click',openDrawer);
-  $('hamburgerLogin').addEventListener('click',openDrawer);
-  applyTheme(localStorage.getItem('fleet_theme')||'light');
-  $('confYes').addEventListener('click',()=>{ $('confModal').classList.add('hidden'); const f=_cYes; _cYes=_cNo=null; if(f)f(); });
-  $('confNo').addEventListener('click',()=>{ $('confModal').classList.add('hidden'); const f=_cNo; _cYes=_cNo=null; if(f)f(); });
-  $('drawerBg').addEventListener('click',closeDrawer);
-  document.querySelectorAll('.drawer-item').forEach(b=>b.addEventListener('click',()=>goArea(b.getAttribute('data-go'))));
-  if(token()) enterApp();
-})();
-</script>
+  <script src="/assets/js/core.js"></script>
+  <script src="/assets/js/driver.js"></script>
 </body>
 </html>
-

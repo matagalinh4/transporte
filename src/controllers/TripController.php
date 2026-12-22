@@ -2,7 +2,7 @@
 class TripController {
     public static function checkIn(array $b): void {
         $u = Auth::requireRole('DRIVER');
-        if (empty($b['vehicleId'])) { http_response_code(422); echo json_encode(['error' => 'vehicleId obrigatório']); return; }
+        if (empty($b['vehicleId']) || !is_string($b['vehicleId'])) { http_response_code(422); echo json_encode(['error' => 'vehicleId obrigatório']); return; }
         $pdo = Database::pdo();
         try {
             $pdo->beginTransaction();
@@ -27,7 +27,7 @@ class TripController {
                 $pdo->rollBack(); http_response_code(409); echo json_encode(['error' => 'Veículo em uso ou com manutenção pendente']); return;
             }
             // impede o motorista de estar em duas rotas ao mesmo tempo
-            $open = $pdo->prepare("SELECT 1 FROM trips WHERE driver_id = ? AND status = 'ACTIVE'");
+            $open = $pdo->prepare("SELECT 1 FROM trips WHERE driver_id = ? AND status = 'ACTIVE' FOR UPDATE");
             $open->execute([$u['sub']]);
             if ($open->fetch()) { $pdo->rollBack(); http_response_code(409); echo json_encode(['error' => 'Você já tem uma rota em andamento']); return; }
 
@@ -61,5 +61,39 @@ class TripController {
         $dep->execute([$trip['id']]);
         $trip['hasDeparture'] = (bool)$dep->fetch();
         echo json_encode(['trip' => $trip]);
+    }
+
+    /** Registra uma posição do veículo durante a viagem ativa do motorista. */
+    public static function location(string $tripId, array $b): void {
+        $u = Auth::requireRole('DRIVER');
+        $lat = $b['lat'] ?? null;
+        $lng = $b['lng'] ?? null;
+        if (!is_numeric($lat) || !is_numeric($lng)) {
+            http_response_code(422); echo json_encode(['error' => 'lat e lng são obrigatórios']); return;
+        }
+        $lat = (float)$lat; $lng = (float)$lng;
+        if ($lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) {
+            http_response_code(422); echo json_encode(['error' => 'Coordenadas inválidas']); return;
+        }
+        $speed = null;
+        if (isset($b['speed']) && $b['speed'] !== '' && $b['speed'] !== null) {
+            if (!is_numeric($b['speed']) || (float)$b['speed'] < 0 || (float)$b['speed'] > 400) {
+                http_response_code(422); echo json_encode(['error' => 'Velocidade inválida']); return;
+            }
+            $speed = round((float)$b['speed'], 2);
+        }
+
+        $pdo = Database::pdo();
+        $st = $pdo->prepare('SELECT vehicle_id, driver_id, status FROM trips WHERE id = ?');
+        $st->execute([$tripId]);
+        $trip = $st->fetch();
+        if (!$trip) { http_response_code(404); echo json_encode(['error' => 'Viagem não encontrada']); return; }
+        if ($trip['driver_id'] !== $u['sub']) { http_response_code(403); echo json_encode(['error' => 'Esta viagem não é sua']); return; }
+        if ($trip['status'] !== 'ACTIVE') { http_response_code(409); echo json_encode(['error' => 'Viagem não está ativa']); return; }
+
+        $pdo->prepare('INSERT INTO vehicle_locations (vehicle_id, lat, lng, speed) VALUES (?,?,?,?)')
+            ->execute([$trip['vehicle_id'], round($lat, 7), round($lng, 7), $speed]);
+        http_response_code(201);
+        echo json_encode(['ok' => true]);
     }
 }

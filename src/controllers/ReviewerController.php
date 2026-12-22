@@ -4,10 +4,14 @@ class ReviewerController {
         Auth::requireRole('REVIEWER');
         $pdo = Database::pdo();
         $rows = $pdo->query(
-            "SELECT id, plate, brand, model, status, current_odometer
-               FROM vehicles
-              WHERE status IN ('MAINTENANCE','AWAITING_REVISION')
-              ORDER BY updated_at DESC"
+            "SELECT v.id, v.plate, v.brand, v.model, v.year, v.status, v.current_odometer,
+                    v.last_revision_odometer, v.revision_threshold_km, v.updated_at,
+                    (SELECT m.reason FROM maintenance_orders m
+                      WHERE m.vehicle_id = v.id AND m.is_open = 1
+                      ORDER BY m.created_at DESC LIMIT 1) AS maintenance_reason
+               FROM vehicles v
+              WHERE v.status IN ('MAINTENANCE','AWAITING_REVISION')
+              ORDER BY v.updated_at DESC"
         )->fetchAll();
         echo json_encode(['vehicles' => $rows]);
     }

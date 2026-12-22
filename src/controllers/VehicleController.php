@@ -7,7 +7,13 @@ class VehicleController {
             "SELECT v.id, v.plate, v.brand, v.model, v.year, v.status,
                     v.current_odometer, v.last_revision_odometer, v.revision_threshold_km,
                     (SELECT u.name FROM trips t JOIN users u ON u.id = t.driver_id
-                      WHERE t.vehicle_id = v.id ORDER BY t.started_at DESC LIMIT 1) AS last_driver
+                      WHERE t.vehicle_id = v.id ORDER BY t.started_at DESC LIMIT 1) AS last_driver,
+                    (SELECT vl.lat FROM vehicle_locations vl
+                      WHERE vl.vehicle_id = v.id ORDER BY vl.recorded_at DESC, vl.id DESC LIMIT 1) AS last_lat,
+                    (SELECT vl.lng FROM vehicle_locations vl
+                      WHERE vl.vehicle_id = v.id ORDER BY vl.recorded_at DESC, vl.id DESC LIMIT 1) AS last_lng,
+                    (SELECT vl.recorded_at FROM vehicle_locations vl
+                      WHERE vl.vehicle_id = v.id ORDER BY vl.recorded_at DESC, vl.id DESC LIMIT 1) AS last_location_at
                FROM vehicles v
               ORDER BY FIELD(v.status,'MAINTENANCE','AWAITING_REVISION','IN_ROUTE','AVAILABLE','INACTIVE'), v.plate"
         )->fetchAll();
@@ -36,6 +42,7 @@ class VehicleController {
         $pdo = Database::pdo();
         $rows = $pdo->query(
             "SELECT v.id, v.plate, v.brand, v.model, v.year, v.current_odometer,
+                    v.last_revision_odometer, v.revision_threshold_km,
                     (SELECT u.name FROM trips t JOIN users u ON u.id = t.driver_id
                       WHERE t.vehicle_id = v.id ORDER BY t.started_at DESC LIMIT 1) AS last_driver,
                     (SELECT t.started_at FROM trips t
@@ -65,44 +72,87 @@ class VehicleController {
 
     public static function create(array $b): void {
         Auth::requireRole('ADMIN');
-        foreach (['plate', 'brand', 'model', 'year'] as $f) {
-            if (empty($b[$f])) { http_response_code(422); echo json_encode(['error' => "Campo obrigatório: $f"]); return; }
+
+        $plate = Validate::normalizePlate((string)($b['plate'] ?? ''));
+        $brand = trim((string)($b['brand'] ?? ''));
+        $model = trim((string)($b['model'] ?? ''));
+        $year = Validate::toInt($b['year'] ?? null);
+        $odometer = Validate::toInt($b['currentOdometer'] ?? 0);
+        $threshold = Validate::toInt($b['revisionThresholdKm'] ?? 10000);
+
+        if (!Validate::plate($plate)) {
+            http_response_code(422); echo json_encode(['error' => 'Placa inválida. Use o formato ABC1234 ou ABC1D23']); return;
         }
+        if (!Validate::text($brand, 2, 60) || !Validate::text($model, 1, 60)) {
+            http_response_code(422); echo json_encode(['error' => 'Informe marca (2 a 60) e modelo (até 60 caracteres)']); return;
+        }
+        if ($year === null || $year < 1950 || $year > (int)date('Y') + 1) {
+            http_response_code(422); echo json_encode(['error' => 'Ano inválido']); return;
+        }
+        if ($odometer === null || $odometer < 0 || $odometer > 2000000000) {
+            http_response_code(422); echo json_encode(['error' => 'Hodômetro inválido']); return;
+        }
+        if ($threshold === null || $threshold < 100 || $threshold > 1000000) {
+            http_response_code(422); echo json_encode(['error' => 'Intervalo de revisão deve ficar entre 100 e 1.000.000 km']); return;
+        }
+
         $pdo = Database::pdo();
         $ex = $pdo->prepare('SELECT 1 FROM vehicles WHERE plate = ?');
-        $ex->execute([strtoupper(trim($b['plate']))]);
+        $ex->execute([$plate]);
         if ($ex->fetch()) { http_response_code(409); echo json_encode(['error' => 'Placa já cadastrada']); return; }
 
         $id = Database::uuid();
         $pdo->prepare(
             'INSERT INTO vehicles (id,plate,brand,model,year,current_odometer,revision_threshold_km)
              VALUES (?,?,?,?,?,?,?)'
-        )->execute([
-            $id, strtoupper(trim($b['plate'])), $b['brand'], $b['model'], (int)$b['year'],
-            (int)($b['currentOdometer'] ?? 0), (int)($b['revisionThresholdKm'] ?? 10000),
-        ]);
+        )->execute([$id, $plate, $brand, $model, $year, $odometer, $threshold]);
         http_response_code(201);
-        echo json_encode(['id' => $id]);
+        echo json_encode(['id' => $id, 'plate' => $plate]);
     }
 
     public static function update(string $id, array $b): void {
         Auth::requireRole('ADMIN');
         $pdo = Database::pdo();
-        $ex = $pdo->prepare('SELECT 1 FROM vehicles WHERE id = ?');
+        $ex = $pdo->prepare('SELECT status, current_odometer FROM vehicles WHERE id = ?');
         $ex->execute([$id]);
-        if (!$ex->fetch()) { http_response_code(404); echo json_encode(['error' => 'Veículo não encontrado']); return; }
+        $current = $ex->fetch();
+        if (!$current) { http_response_code(404); echo json_encode(['error' => 'Veículo não encontrado']); return; }
 
-        $map = [
-            'brand' => 'brand', 'model' => 'model', 'year' => 'year',
-            'revisionThresholdKm' => 'revision_threshold_km', 'currentOdometer' => 'current_odometer',
-        ];
-        $intCols = ['year', 'revision_threshold_km', 'current_odometer'];
         $set = []; $vals = [];
-        foreach ($map as $k => $col) {
-            if (array_key_exists($k, $b)) {
-                $set[] = "$col = ?";
-                $vals[] = in_array($col, $intCols, true) ? (int)$b[$k] : $b[$k];
+
+        if (array_key_exists('brand', $b)) {
+            $brand = is_string($b['brand']) ? trim($b['brand']) : '';
+            if (!Validate::text($brand, 2, 60)) { http_response_code(422); echo json_encode(['error' => 'Marca inválida']); return; }
+            $set[] = 'brand = ?'; $vals[] = $brand;
+        }
+        if (array_key_exists('model', $b)) {
+            $model = is_string($b['model']) ? trim($b['model']) : '';
+            if (!Validate::text($model, 1, 60)) { http_response_code(422); echo json_encode(['error' => 'Modelo inválido']); return; }
+            $set[] = 'model = ?'; $vals[] = $model;
+        }
+        if (array_key_exists('year', $b)) {
+            $year = Validate::toInt($b['year']);
+            if ($year === null || $year < 1950 || $year > (int)date('Y') + 1) {
+                http_response_code(422); echo json_encode(['error' => 'Ano inválido']); return;
             }
+            $set[] = 'year = ?'; $vals[] = $year;
+        }
+        if (array_key_exists('revisionThresholdKm', $b)) {
+            $threshold = Validate::toInt($b['revisionThresholdKm']);
+            if ($threshold === null || $threshold < 100 || $threshold > 1000000) {
+                http_response_code(422); echo json_encode(['error' => 'Intervalo de revisão deve ficar entre 100 e 1.000.000 km']); return;
+            }
+            $set[] = 'revision_threshold_km = ?'; $vals[] = $threshold;
+        }
+        if (array_key_exists('currentOdometer', $b)) {
+            $odo = Validate::toInt($b['currentOdometer']);
+            if ($odo === null || $odo < 0 || $odo > 2000000000) {
+                http_response_code(422); echo json_encode(['error' => 'Hodômetro inválido']); return;
+            }
+            if ($current['status'] === 'IN_ROUTE' && $odo !== (int)$current['current_odometer']) {
+                http_response_code(409); echo json_encode(['error' => 'O hodômetro não pode ser alterado enquanto o veículo está em rota']); return;
+            }
+            $set[] = 'current_odometer = ?'; $vals[] = $odo;
         }
         if (!$set) { http_response_code(422); echo json_encode(['error' => 'Nada para atualizar']); return; }
         $vals[] = $id;

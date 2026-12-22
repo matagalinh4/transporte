@@ -2,7 +2,9 @@
 class Jwt {
     public static function encode(array $payload, string $secret, int $ttl): string {
         $h = self::b64(json_encode(['alg' => 'HS256', 'typ' => 'JWT']));
-        $payload['exp'] = time() + $ttl;
+        $now = time();
+        $payload['iat'] = $now;
+        $payload['exp'] = $now + $ttl;
         $p = self::b64(json_encode($payload));
         $s = self::b64(hash_hmac('sha256', "$h.$p", $secret, true));
         return "$h.$p.$s";

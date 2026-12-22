@@ -11,3 +11,4 @@ CREATE TABLE IF NOT EXISTS inspections (
   INDEX idx_inspections_vehicle_time (vehicle_id, created_at),
   INDEX idx_inspections_reviewer_time (reviewer_id, created_at)
 ) ENGINE=InnoDB;
+

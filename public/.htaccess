@@ -1,5 +1,6 @@
 RewriteEngine On
 DirectoryIndex index.html
+AddDefaultCharset UTF-8
 
 # Preserva o header Authorization que o Apache costuma descartar
 RewriteCond %{HTTP:Authorization} ^(.+)$

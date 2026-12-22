@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS users (
   approved_by_id  CHAR(36) NULL,
   created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_users_approved FOREIGN KEY (approved_by_id) REFERENCES users(id)
+  CONSTRAINT fk_users_approved FOREIGN KEY (approved_by_id) REFERENCES users(id),
+  INDEX idx_users_role_status (role, status)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS vehicles (
@@ -29,7 +30,8 @@ CREATE TABLE IF NOT EXISTS vehicles (
   last_revision_odometer INT NOT NULL DEFAULT 0,
   revision_threshold_km  INT NOT NULL DEFAULT 10000,
   created_at             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  updated_at             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_vehicles_status (status)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS trips (
@@ -44,7 +46,10 @@ CREATE TABLE IF NOT EXISTS trips (
   CONSTRAINT fk_trips_vehicle FOREIGN KEY (vehicle_id) REFERENCES vehicles(id),
   CONSTRAINT fk_trips_driver  FOREIGN KEY (driver_id)  REFERENCES users(id),
   INDEX idx_trips_vehicle (vehicle_id),
-  INDEX idx_trips_driver  (driver_id)
+  INDEX idx_trips_driver  (driver_id),
+  INDEX idx_trips_status_started (status, started_at),
+  INDEX idx_trips_driver_status (driver_id, status),
+  INDEX idx_trips_vehicle_status (vehicle_id, status)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS checklists (
@@ -61,7 +66,9 @@ CREATE TABLE IF NOT EXISTS checklists (
   reviewed_at     DATETIME NULL,
   created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_chk_trip     FOREIGN KEY (trip_id)        REFERENCES trips(id),
-  CONSTRAINT fk_chk_reviewer FOREIGN KEY (reviewed_by_id) REFERENCES users(id)
+  CONSTRAINT fk_chk_reviewer FOREIGN KEY (reviewed_by_id) REFERENCES users(id),
+  UNIQUE KEY uq_checklists_trip_type (trip_id, type),
+  INDEX idx_checklists_status (status)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS vehicle_locations (
@@ -86,7 +93,8 @@ CREATE TABLE IF NOT EXISTS alerts (
   message     TEXT NULL,
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   resolved_at DATETIME NULL,
-  CONSTRAINT fk_alerts_vehicle FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)
+  CONSTRAINT fk_alerts_vehicle FOREIGN KEY (vehicle_id) REFERENCES vehicles(id),
+  INDEX idx_alerts_status (status, created_at)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS maintenance_orders (
@@ -98,7 +106,8 @@ CREATE TABLE IF NOT EXISTS maintenance_orders (
   is_open      BOOLEAN NOT NULL DEFAULT TRUE,
   created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   closed_at    DATETIME NULL,
-  CONSTRAINT fk_mo_vehicle FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)
+  CONSTRAINT fk_mo_vehicle FOREIGN KEY (vehicle_id) REFERENCES vehicles(id),
+  INDEX idx_mo_vehicle_open (vehicle_id, is_open)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS inspections (

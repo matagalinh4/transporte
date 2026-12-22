@@ -1,0 +1,1212 @@
+/* ==========================================================================
+   Painel administrativo / revisor
+   ========================================================================== */
+(function () {
+  'use strict';
+  const F = window.Fleet;
+  const { icon, esc, api, toast, confirmDialog } = F;
+  const $ = (id) => document.getElementById(id);
+
+  /* ---------- constantes ---------- */
+  const STATUS = { AVAILABLE: 'Disponível', IN_ROUTE: 'Em rota', MAINTENANCE: 'Em manutenção', AWAITING_REVISION: 'Aguardando revisão', INACTIVE: 'Inativo' };
+  const DSTATUS = { PENDING: 'Pendente', ACTIVE: 'Ativo', INACTIVE: 'Inativo' };
+  const CSTATUS = { SUBMITTED: 'A validar', APPROVED: 'Aprovado', REJECTED: 'Reprovado' };
+  const VST = { AVAILABLE: 'Disponível', IN_ROUTE: 'Em rota', MAINTENANCE: 'Manutenção', AWAITING_REVISION: 'Aguard. revisão', INACTIVE: 'Inativo' };
+  const TST = { ACTIVE: 'Em andamento', COMPLETED: 'Concluída', ABORTED: 'Abortada' };
+  const TAB_TITLES = { fleet: 'Frota', drivers: 'Motoristas', maint: 'Manutenção', reports: 'Relatórios' };
+  const ROLE_INTENT = {
+    ADMIN: { label: 'Área Administrativa', icon: 'chart', sub: 'Acesso restrito ao administrador.' },
+    REVIEWER: { label: 'Área do Revisor', icon: 'wrench', sub: 'Acesso restrito ao revisor.' }
+  };
+  const CHECKUP = [
+    { group: 'Segurança', items: ['Freios', 'Pneus e estepe', 'Cintos de segurança', 'Suspensão e direção'] },
+    { group: 'Iluminação e sinalização', items: ['Faróis (alto e baixo)', 'Lanternas e setas', 'Buzina'] },
+    { group: 'Mecânica e fluidos', items: ['Motor / parte mecânica', 'Parte elétrica', 'Níveis (óleo, água, fluidos)', 'Vazamentos'] },
+    { group: 'Visibilidade', items: ['Para-brisa e vidros', 'Retrovisores', 'Limpadores / palhetas'] },
+    { group: 'Equipamentos e documentação', items: ['Extintor (validade)', 'Kit de emergência (triângulo, macaco, chave)', 'Documentação (CRLV / licenciamento)'] }
+  ];
+  const REPORTS = [
+    { k: 'summary', label: 'Resumo geral', icon: 'chart' },
+    { k: 'by-driver', label: 'Todos os motoristas', icon: 'users' },
+    { k: 'by-vehicle', label: 'Todos os veículos', icon: 'truck' },
+    { k: 'period', label: 'Por período', icon: 'calendar', period: true },
+    { k: 'revisions', label: 'Revisões', icon: 'shield' },
+    { k: 'driver-vehicle', label: 'Motorista × Veículo', icon: 'route' },
+    { k: 'driver-detail', label: 'Motoristas', icon: 'user', entity: 'DRIVER' },
+    { k: 'vehicle-detail', label: 'Veículos', icon: 'car', entity: 'VEHICLE' },
+    { k: 'reviewer-detail', label: 'Revisores', icon: 'wrench', entity: 'REVIEWER' }
+  ];
+  const ENTITY_LABELS = { DRIVER: 'Motorista', REVIEWER: 'Revisor', VEHICLE: 'Veículo' };
+
+  /* ---------- estado ---------- */
+  const state = {
+    user: null, role: '', tab: 'fleet', loginIntent: null,
+    vehicles: [], fleetLoaded: false,
+    queue: [], queueLoaded: false,
+    editingId: null,
+    userRole: 'DRIVER', userMode: 'new', editUserId: null, userCache: {},
+    drivers: [], driversLoaded: false,
+    inspectId: null, checkup: {}, inspectNotes: '',
+    reportsInited: false, activeReport: 'summary', entityCache: {},
+    pollTimer: null, refreshing: false
+  };
+
+  /* ---------- helpers de UI ---------- */
+  function emptyState(iconName, title, text) {
+    return '<div class="empty-state"><div class="ico">' + icon(iconName) + '</div><h3>' + esc(title) + '</h3><p>' + esc(text) + '</p></div>';
+  }
+  function showAlert(el, message, type) {
+    el.className = 'alert' + (type ? ' ' + type : '');
+    el.innerHTML = icon(type === 'ok' ? 'check-circle' : (type === 'info' ? 'info' : 'alert-circle')) + '<span>' + esc(message) + '</span>';
+  }
+  function hideAlert(el) { el.className = 'alert hidden'; el.innerHTML = ''; }
+  function setLoading(btn, on) {
+    if (!btn) return;
+    btn.classList.toggle('is-loading', !!on);
+    btn.disabled = !!on;
+  }
+  function normalize(s) {
+    return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+  const truthy = (v) => v === 1 || v === '1' || v === true;
+
+  /* ======================================================================
+     SESSÃO / LOGIN
+     ====================================================================== */
+  function showLogin() {
+    $('appView').classList.add('hidden');
+    $('loginView').classList.remove('hidden');
+    backToRoles();
+  }
+
+  function backToRoles() {
+    $('loginForm').classList.add('hidden');
+    $('roleSelect').classList.remove('hidden');
+    $('loginSub').textContent = 'Escolha seu perfil para continuar.';
+    hideAlert($('loginMsg'));
+    $('email').value = '';
+    $('password').value = '';
+    state.loginIntent = null;
+  }
+
+  function chooseRole(intent) {
+    if (intent === 'DRIVER') { window.location.href = '/motorista.html'; return; }
+    const info = ROLE_INTENT[intent];
+    if (!info) return;
+    state.loginIntent = intent;
+    $('roleSelect').classList.add('hidden');
+    $('loginForm').classList.remove('hidden');
+    $('loginSub').textContent = info.sub;
+    $('areaTag').innerHTML = icon(info.icon) + ' ' + esc(info.label);
+    hideAlert($('loginMsg'));
+    setTimeout(() => { try { $('email').focus(); } catch (e) {} }, 40);
+  }
+
+  async function doLogin(e) {
+    if (e) e.preventDefault();
+    const email = $('email').value.trim(), password = $('password').value;
+    const msg = $('loginMsg');
+    hideAlert(msg);
+    if (!email || !password) { showAlert(msg, 'Preencha e-mail e senha.'); return; }
+    const btn = $('loginBtn');
+    setLoading(btn, true);
+    const r = await api('/auth/login', { method: 'POST', body: { email, password } });
+    setLoading(btn, false);
+    if (!r.ok) { showAlert(msg, r.data.error || 'Falha no login.'); return; }
+    F.setSession(r.data);
+    state.user = r.data.user;
+    state.role = r.data.role;
+    if (state.loginIntent && state.loginIntent !== r.data.role && r.data.role !== 'DRIVER') {
+      toast('Você entrou como ' + F.roleLabel(r.data.role) + '.', 'info');
+    }
+    $('password').value = '';
+    F.scheduleRefresh();
+    enterApp();
+  }
+
+  function logout(nextIntent) {
+    if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+    F.stopRefreshLoop();
+    F.clearSession();
+    [ $('vehicleModal'), $('userModal'), $('inspectModal') ].forEach((m) => F.closeOverlay(m));
+    state.user = null; state.role = ''; state.vehicles = []; state.fleetLoaded = false;
+    state.queue = []; state.queueLoaded = false; state.drivers = []; state.driversLoaded = false;
+    state.editingId = null; state.inspectId = null; state.checkup = {}; state.inspectNotes = '';
+    state.reportsInited = false; state.activeReport = 'summary'; state.entityCache = {};
+    closeSidebar();
+    showLogin();
+    if (nextIntent === 'ADMIN' || nextIntent === 'REVIEWER') chooseRole(nextIntent);
+    window.scrollTo(0, 0);
+  }
+
+  function handleUnauthorized() {
+    const inApp = !$('appView').classList.contains('hidden');
+    if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+    state.user = null; state.role = '';
+    [ $('vehicleModal'), $('userModal'), $('inspectModal') ].forEach((m) => F.closeOverlay(m));
+    closeSidebar();
+    $('appView').classList.add('hidden');
+    $('loginView').classList.remove('hidden');
+    backToRoles();
+    if (inApp) toast('Sua sessão expirou. Entre novamente.', 'warning');
+  }
+
+  function applyRoleVisibility() {
+    const isAdmin = state.role === 'ADMIN', isReviewer = state.role === 'REVIEWER';
+    document.querySelectorAll('.adminOnly').forEach((el) => el.classList.toggle('hidden', !isAdmin));
+    document.querySelectorAll('.reviewerOnly').forEach((el) => el.classList.toggle('hidden', !isReviewer));
+    const user = state.user || {};
+    const name = user.name || user.email || 'Usuário';
+    $('userName').textContent = name;
+    $('sideUserName').textContent = name;
+    $('sideUserEmail').textContent = user.email || '';
+    $('userAvatar').textContent = F.initials(name);
+    $('sideAvatar').textContent = F.initials(name);
+    $('roleTag').textContent = F.roleLabel(state.role);
+  }
+
+  function enterApp() {
+    if (state.role === 'DRIVER') {
+      confirmDialog({
+        title: 'Você está na área da equipe',
+        message: 'Você está logado como Motorista. Esta é a área da Equipe (Administrativo/Revisor). Deseja sair da conta de Motorista?',
+        confirmText: 'Sair da conta', cancelText: 'Ir para área do Motorista'
+      }).then((ok) => {
+        if (ok) logout();
+        else window.location.href = '/motorista.html';
+      });
+      return;
+    }
+    $('loginView').classList.add('hidden');
+    $('appView').classList.remove('hidden');
+    applyRoleVisibility();
+    if (!state.pollTimer) {
+      state.pollTimer = setInterval(() => {
+        if (document.hidden || !$('appView') || $('appView').classList.contains('hidden')) return;
+        if (F.topOverlay()) return;
+        if (state.tab === 'fleet') loadFleet(true);
+        else if (state.tab === 'maint') loadQueue(true);
+      }, 20000);
+    }
+    showTab(state.role === 'REVIEWER' ? 'maint' : 'fleet');
+  }
+
+  async function boot() {
+    F.initTheme();
+    wireEvents();
+    updatePeekIcon();
+    if (F.getToken()) {
+      const r = await api('/auth/me');
+      if (r.ok && r.data.user) {
+        state.user = r.data.user;
+        state.role = r.data.user.role;
+        F.scheduleRefresh();
+        enterApp();
+        return;
+      }
+      if (r.status === 401 || r.status === 403) F.clearSession();
+    } else {
+      F.clearSession();
+    }
+    showLogin();
+  }
+
+  /* ======================================================================
+     NAVEGAÇÃO
+     ====================================================================== */
+  function openSidebar() {
+    $('sidebar').classList.add('open');
+    $('sidebarBackdrop').classList.remove('hidden');
+  }
+  function closeSidebar() {
+    $('sidebar').classList.remove('open');
+    $('sidebarBackdrop').classList.add('hidden');
+  }
+
+  function showTab(tab) {
+    if ((tab === 'drivers' || tab === 'reports') && state.role !== 'ADMIN') tab = 'fleet';
+    if (tab === 'maint' && state.role !== 'REVIEWER') tab = 'fleet';
+    state.tab = tab;
+    ['fleet', 'drivers', 'maint', 'reports'].forEach((k) => {
+      const v = $(k + 'View');
+      if (v) v.classList.toggle('hidden', k !== tab);
+    });
+    document.querySelectorAll('#sideNav [data-tab]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-tab') === tab));
+    $('pageTitle').textContent = TAB_TITLES[tab] || 'Painel';
+    closeSidebar();
+    if (tab === 'fleet') loadFleet();
+    else if (tab === 'drivers') loadDrivers();
+    else if (tab === 'maint') loadQueue();
+    else if (tab === 'reports') initReports();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function goArea(area) {
+    closeSidebar();
+    const cur = state.role === 'ADMIN' ? 'admin' : (state.role === 'REVIEWER' ? 'revisor' : '');
+    if (area === cur) {
+      if (area === 'admin') showTab('fleet');
+      else if (area === 'revisor') showTab('maint');
+      return;
+    }
+    const target = area === 'motorista' ? 'Motorista' : (area === 'admin' ? 'Administrativo' : 'Revisor');
+    confirmDialog({
+      title: 'Trocar de área',
+      message: 'Você está logado como ' + F.roleLabel(state.role) + '. Para acessar a área de ' + target + ' é necessário sair da conta atual. Deseja sair agora?',
+      confirmText: 'Sair e trocar', cancelText: 'Cancelar'
+    }).then((ok) => {
+      if (!ok) return;
+      if (area === 'motorista') {
+        F.stopRefreshLoop(); F.clearSession();
+        window.location.href = '/motorista.html';
+      } else {
+        logout(area === 'admin' ? 'ADMIN' : 'REVIEWER');
+      }
+    });
+  }
+
+  /* ======================================================================
+     FROTA
+     ====================================================================== */
+  async function loadFleet(silent) {
+    if (!silent) {
+      if (!state.fleetLoaded) $('fleet').innerHTML = '<div class="loading-block"><div class="spinner"></div><span>Carregando frota…</span></div>';
+    }
+    const r = await api('/vehicles');
+    if (r.status === 401) return;
+    if (r.status === 403) {
+      $('summary').innerHTML = '';
+      $('fleet').innerHTML = emptyState('shield', 'Sem permissão', 'Seu perfil não tem acesso à frota.');
+      return;
+    }
+    if (!r.ok) {
+      if (!silent) toast(r.data.error || 'Erro ao carregar a frota.', 'error');
+      if (!state.fleetLoaded) $('fleet').innerHTML = emptyState('alert-triangle', 'Erro ao carregar', 'Não foi possível obter a lista de veículos.');
+      return;
+    }
+    state.vehicles = r.data.vehicles || [];
+    state.fleetLoaded = true;
+    renderSummary();
+    renderFleetList();
+    $('updatedAt').textContent = 'Atualizado às ' + F.fmtTime(new Date());
+  }
+
+  function renderSummary() {
+    const vs = state.vehicles;
+    const c = { AVAILABLE: 0, IN_ROUTE: 0, MAINTENANCE: 0, AWAITING_REVISION: 0, INACTIVE: 0 };
+    vs.forEach((v) => { if (c[v.status] !== undefined) c[v.status]++; });
+    const active = $('fleetStatus').value;
+    const items = [
+      { key: 'AVAILABLE', cls: 'ok', ico: 'check-circle', n: c.AVAILABLE, label: 'Disponíveis' },
+      { key: 'IN_ROUTE', cls: 'route', ico: 'navigation', n: c.IN_ROUTE, label: 'Em rota' },
+      { key: 'MAINTENANCE', cls: 'maint', ico: 'wrench', n: c.MAINTENANCE, label: 'Em manutenção' },
+      { key: 'AWAITING_REVISION', cls: 'rev', ico: 'clock', n: c.AWAITING_REVISION, label: 'Aguardando revisão' },
+      { key: '', cls: '', ico: 'truck', n: vs.length, label: 'Total de veículos', total: true }
+    ];
+    $('summary').innerHTML = items.map((it) =>
+      '<button type="button" class="stat ' + it.cls + (it.total ? ' total' : '') + (active === it.key ? ' active' : '') + '" data-status="' + it.key + '" aria-pressed="' + (active === it.key) + '">' +
+        '<span class="stat-top"><span class="stat-ico">' + icon(it.ico) + '</span></span>' +
+        '<span class="stat-n">' + it.n + '</span>' +
+        '<span class="stat-l">' + it.label + '</span>' +
+      '</button>'
+    ).join('');
+  }
+
+  function filteredFleet() {
+    const q = normalize($('fleetSearch').value.trim());
+    const st = $('fleetStatus').value;
+    return state.vehicles.filter((v) => {
+      if (st && v.status !== st) return false;
+      if (!q) return true;
+      return normalize([v.plate, v.brand, v.model, v.year].join(' ')).includes(q);
+    });
+  }
+
+  function renderFleetList() {
+    if (!state.fleetLoaded) return;
+    const total = state.vehicles.length;
+    const list = filteredFleet();
+    $('fleetCount').textContent = list.length + ' de ' + total + (total === 1 ? ' veículo' : ' veículos');
+    if (!total) {
+      $('fleet').innerHTML = emptyState('truck', 'Sua frota começa aqui', 'Cadastre o primeiro veículo para acompanhar disponibilidade, quilometragem e revisões.');
+      return;
+    }
+    if (!list.length) {
+      $('fleet').innerHTML = emptyState('search', 'Nenhum veículo encontrado', 'Ajuste a busca ou o filtro de situação para ver outros veículos.');
+      return;
+    }
+    $('fleet').innerHTML = '<div class="grid">' + list.map(vehicleCard).join('') + '</div>';
+  }
+
+  function vehicleCard(v) {
+    const cur = Number(v.current_odometer) || 0;
+    const last = Number(v.last_revision_odometer) || 0;
+    const thr = Math.max(1, Number(v.revision_threshold_km) || 10000);
+    const rem = last + thr - cur;
+    const used = Math.max(0, Math.min(1, (cur - last) / thr));
+    const pct = Math.round(used * 100);
+    const due = rem <= 0;
+    const warn = !due && pct >= 80;
+    const meterCls = due ? ' due' : (warn ? ' warn' : '');
+    const revLabel = due ? 'Revisão vencida' : 'Próxima revisão em ' + F.fmtKm(rem);
+
+    const admin = state.role === 'ADMIN';
+    const canReview = (admin || state.role === 'REVIEWER') && v.status === 'AVAILABLE';
+    let actions = '';
+    if (admin) {
+      actions += '<button class="btn btn-secondary btn-sm" type="button" data-action="edit" data-id="' + esc(v.id) + '">' + icon('edit', 'i-sm') + ' Editar</button>';
+      if (v.status === 'INACTIVE') {
+        actions += '<button class="btn btn-secondary btn-sm" type="button" data-action="activate" data-id="' + esc(v.id) + '">' + icon('rotate-ccw', 'i-sm') + ' Reativar</button>';
+      } else if (v.status === 'AVAILABLE') {
+        actions += '<button class="btn btn-danger-soft btn-sm" type="button" data-action="inactivate" data-id="' + esc(v.id) + '">' + icon('power', 'i-sm') + ' Inativar</button>';
+      }
+    }
+    if (canReview) {
+      actions += '<button class="btn btn-secondary btn-sm" type="button" data-action="review" data-id="' + esc(v.id) + '">' + icon('shield', 'i-sm') + ' Revisão</button>';
+    }
+
+    let locRow = '';
+    if (v.last_lat != null && v.last_lng != null) {
+      const url = 'https://www.google.com/maps?q=' + encodeURIComponent(v.last_lat + ',' + v.last_lng);
+      locRow = '<div class="info-row">' + icon('map-pin') + '<span>Localização</span><a href="' + url + '" target="_blank" rel="noopener">' + esc(F.fmtTime(v.last_location_at)) + ' ' + icon('external', 'i-sm') + '</a></div>';
+    }
+
+    return '<article class="vcard s-' + esc(v.status) + '">' +
+      '<div class="vcard-top">' +
+        '<span class="plate-box"><span class="plate-country">BRASIL</span>' + esc(v.plate) + '</span>' +
+        '<span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span>' +
+      '</div>' +
+      '<div class="vcard-model">' + esc(v.brand) + ' ' + esc(v.model) + ' · ' + esc(v.year) + '</div>' +
+      '<div class="vcard-metrics">' +
+        '<div><div class="metric-label">' + icon('gauge', 'i-sm') + ' Hodômetro</div><div class="metric-value">' + F.fmtInt(cur) + ' <small>km</small></div></div>' +
+        '<div><div class="rev-line' + (due ? ' due' : '') + '"><span>' + esc(revLabel) + '</span><b>' + pct + '%</b></div>' +
+        '<div class="meter' + meterCls + '" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" aria-label="Progresso até a próxima revisão"><span style="width:' + pct + '%"></span></div></div>' +
+      '</div>' +
+      '<div class="vcard-info">' +
+        '<div class="info-row">' + icon('user') + '<span>Últ. motorista</span><b>' + (v.last_driver ? esc(v.last_driver) : '—') + '</b></div>' +
+        '<div class="info-row">' + icon('wrench') + '<span>Últ. revisor</span><b>' + (v.last_reviewer ? esc(v.last_reviewer) : '—') + '</b></div>' +
+        locRow +
+      '</div>' +
+      (actions ? '<div class="vcard-actions">' + actions + '</div>' : '') +
+    '</article>';
+  }
+
+  function findVehicle(id) { return state.vehicles.find((v) => v.id === id); }
+
+  async function onFleetAction(action, id) {
+    const v = findVehicle(id);
+    if (!v) return;
+    if (action === 'edit') { openVehicleModal(v); return; }
+    if (action === 'review') {
+      const ok = await confirmDialog({
+        title: 'Enviar para revisão',
+        message: 'Enviar ' + v.plate + ' para revisão? Ele sairá de circulação até o revisor concluir a inspeção.',
+        confirmText: 'Enviar para revisão'
+      });
+      if (!ok) return;
+      const r = await api('/vehicles/' + id + '/send-to-review', { method: 'PATCH' });
+      if (r.status === 401) return;
+      if (!r.ok) return toast(r.data.error || 'Erro ao enviar para revisão.', 'error');
+      toast(v.plate + ' enviado para revisão.', 'success');
+      loadFleet(true);
+      return;
+    }
+    if (action === 'inactivate') {
+      const ok = await confirmDialog({
+        title: 'Inativar veículo',
+        message: 'Inativar ' + v.plate + '? Ele deixará de aparecer para check-in dos motoristas.',
+        confirmText: 'Inativar', danger: true
+      });
+      if (!ok) return;
+      const r = await api('/vehicles/' + id + '/inactivate', { method: 'PATCH' });
+      if (r.status === 401) return;
+      if (!r.ok) return toast(r.data.error || 'Erro ao inativar veículo.', 'error');
+      toast(v.plate + ' inativado.', 'success');
+      loadFleet(true);
+      return;
+    }
+    if (action === 'activate') {
+      const r = await api('/vehicles/' + id + '/activate', { method: 'PATCH' });
+      if (r.status === 401) return;
+      if (!r.ok) return toast(r.data.error || 'Erro ao reativar veículo.', 'error');
+      const st = r.data.status;
+      toast(v.plate + (st === 'AVAILABLE' ? ' reativado e disponível.' : ' reativado como ' + (STATUS[st] || st) + '.'), 'success');
+      loadFleet(true);
+    }
+  }
+
+  /* ---------- modal de veículo ---------- */
+  function openVehicleModal(v) {
+    state.editingId = v ? v.id : null;
+    $('vmTitle').textContent = v ? 'Editar veículo' : 'Cadastrar veículo';
+    $('vmSub').textContent = v ? 'A placa não pode ser alterada.' : 'Preencha os dados do veículo.';
+    hideAlert($('vmMsg'));
+    $('vmPlate').value = v ? v.plate : '';
+    $('vmPlate').disabled = !!v;
+    $('vmBrand').value = v ? v.brand : '';
+    $('vmModel').value = v ? v.model : '';
+    $('vmYear').value = v ? v.year : '';
+    $('vmOdo').value = v ? v.current_odometer : '';
+    $('vmThreshold').value = v ? v.revision_threshold_km : '10000';
+    $('vmSave').textContent = v ? 'Salvar alterações' : 'Cadastrar veículo';
+    F.openOverlay($('vehicleModal'));
+  }
+  function closeVehicleModal() { F.closeOverlay($('vehicleModal')); state.editingId = null; }
+
+  async function saveVehicle(e) {
+    if (e) e.preventDefault();
+    const msg = $('vmMsg');
+    hideAlert(msg);
+    const plate = $('vmPlate').value.trim().toUpperCase();
+    const brand = $('vmBrand').value.trim(), model = $('vmModel').value.trim();
+    const year = Number($('vmYear').value), odo = Number($('vmOdo').value === '' ? 0 : $('vmOdo').value);
+    const thr = Number($('vmThreshold').value === '' ? 10000 : $('vmThreshold').value);
+
+    if (!state.editingId && !/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(plate.replace(/[^A-Za-z0-9]/g, ''))) {
+      showAlert(msg, 'Placa inválida. Use o formato ABC1234 ou ABC1D23.'); return;
+    }
+    if (brand.length < 2) { showAlert(msg, 'Informe a marca do veículo.'); return; }
+    if (!model) { showAlert(msg, 'Informe o modelo do veículo.'); return; }
+    if (!Number.isInteger(year) || year < 1950 || year > new Date().getFullYear() + 1) { showAlert(msg, 'Informe um ano válido.'); return; }
+    if (!Number.isInteger(odo) || odo < 0) { showAlert(msg, 'Informe um hodômetro válido (número inteiro não negativo).'); return; }
+    if (!Number.isInteger(thr) || thr < 100 || thr > 1000000) { showAlert(msg, 'O intervalo de revisão deve ficar entre 100 e 1.000.000 km.'); return; }
+
+    const payload = { brand, model, year, currentOdometer: odo, revisionThresholdKm: thr };
+    setLoading($('vmSave'), true);
+    let r;
+    if (state.editingId) r = await api('/vehicles/' + state.editingId, { method: 'PATCH', body: payload });
+    else { payload.plate = plate; r = await api('/vehicles', { method: 'POST', body: payload }); }
+    setLoading($('vmSave'), false);
+    if (r.status === 401) return;
+    if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao salvar veículo.'); return; }
+    const wasEdit = !!state.editingId;
+    closeVehicleModal();
+    toast(wasEdit ? 'Veículo atualizado com sucesso.' : 'Veículo cadastrado com sucesso.', 'success');
+    loadFleet(true);
+  }
+
+  /* ======================================================================
+     USUÁRIOS (motoristas / revisores)
+     ====================================================================== */
+  function openUserModal(roleVal) {
+    state.userRole = roleVal;
+    $('umTitle').textContent = roleVal === 'DRIVER' ? 'Motoristas' : 'Revisores';
+    $('umSub').textContent = roleVal === 'DRIVER' ? 'Cadastre ou edite motoristas da equipe.' : 'Cadastre ou edite revisores da equipe.';
+    $('umLicenseWrap').classList.toggle('hidden', roleVal !== 'DRIVER');
+    $('umPick').innerHTML = '<option value="">— selecione —</option>';
+    setUserMode('new');
+    F.openOverlay($('userModal'));
+  }
+  function closeUserModal() { F.closeOverlay($('userModal')); }
+  function clearUserForm() {
+    $('umName').value = ''; $('umEmail').value = ''; $('umPass').value = '';
+    $('umPhone').value = ''; $('umLicense').value = '';
+    $('umEmail').disabled = false;
+  }
+  function setUserMode(m) {
+    state.userMode = m; state.editUserId = null; state.userCache = {};
+    document.querySelectorAll('#umMode button').forEach((b) => b.classList.toggle('sel', b.getAttribute('data-m') === m));
+    $('umPickWrap').classList.toggle('hidden', m !== 'edit');
+    $('umEmail').disabled = (m === 'edit');
+    $('umPassLabel').textContent = m === 'edit' ? 'Nova senha (em branco = manter)' : 'Senha inicial';
+    $('umSave').textContent = m === 'edit' ? 'Salvar alterações' : 'Cadastrar';
+    hideAlert($('umMsg'));
+    clearUserForm();
+    if (m === 'edit') loadUserOptions();
+  }
+  async function loadUserOptions() {
+    const r = await api('/users?role=' + state.userRole);
+    if (r.status === 401) return;
+    if (!r.ok) { toast(r.data.error || 'Erro ao carregar cadastros.', 'error'); return; }
+    const us = r.data.users || [];
+    state.userCache = {};
+    us.forEach((u) => { state.userCache[u.id] = u; });
+    $('umPick').innerHTML = '<option value="">— selecione —</option>' + us.map((u) => '<option value="' + esc(u.id) + '">' + esc(u.name) + ' (' + esc(u.email) + ')</option>').join('');
+    if (!us.length) $('umPick').innerHTML = '<option value="">(nenhum cadastrado)</option>';
+  }
+  function onPickUser() {
+    state.editUserId = $('umPick').value || null;
+    if (!state.editUserId) { clearUserForm(); return; }
+    const u = state.userCache[state.editUserId];
+    if (!u) return;
+    $('umName').value = u.name || ''; $('umEmail').value = u.email || '';
+    $('umPhone').value = u.phone || ''; $('umLicense').value = u.license_number || '';
+    $('umPass').value = '';
+  }
+  async function saveUser(e) {
+    if (e) e.preventDefault();
+    const msg = $('umMsg');
+    hideAlert(msg);
+    const name = $('umName').value.trim(), email = $('umEmail').value.trim();
+    const pass = $('umPass').value, phone = $('umPhone').value.trim(), license = $('umLicense').value.trim();
+
+    if (state.userMode === 'edit') {
+      if (!state.editUserId) { showAlert(msg, 'Selecione um cadastro para editar.'); return; }
+      if (name.length < 2) { showAlert(msg, 'Informe o nome completo.'); return; }
+      if (pass && (pass.length < 6 || pass.length > 72)) { showAlert(msg, 'A senha deve ter entre 6 e 72 caracteres.'); return; }
+      const payload = { name, phone: phone || null };
+      if (state.userRole === 'DRIVER') payload.license_number = license || null;
+      if (pass) payload.password = pass;
+      setLoading($('umSave'), true);
+      const r = await api('/users/' + state.editUserId, { method: 'PATCH', body: payload });
+      setLoading($('umSave'), false);
+      if (r.status === 401) return;
+      if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao salvar.'); return; }
+      closeUserModal();
+      toast('Cadastro atualizado.', 'success');
+      if (state.userRole === 'DRIVER' && state.tab === 'drivers') loadDrivers();
+      return;
+    }
+
+    if (name.length < 2) { showAlert(msg, 'Informe o nome completo.'); return; }
+    if (!email) { showAlert(msg, 'Informe o e-mail.'); return; }
+    if (!pass || pass.length < 6) { showAlert(msg, 'A senha inicial deve ter ao menos 6 caracteres.'); return; }
+    const payload = { name, email, password: pass, role: state.userRole, phone: phone || null };
+    if (state.userRole === 'DRIVER') payload.license_number = license || null;
+    setLoading($('umSave'), true);
+    const r = await api('/users', { method: 'POST', body: payload });
+    setLoading($('umSave'), false);
+    if (r.status === 401) return;
+    if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao cadastrar.'); return; }
+    closeUserModal();
+    toast((state.userRole === 'DRIVER' ? 'Motorista' : 'Revisor') + ' cadastrado e ativo.', 'success');
+    if (state.userRole === 'DRIVER' && state.tab === 'drivers') loadDrivers();
+  }
+
+  /* ======================================================================
+     MOTORISTAS (visão admin)
+     ====================================================================== */
+  async function loadDrivers() {
+    if (!state.driversLoaded) $('drivers').innerHTML = '<div class="loading-block"><div class="spinner"></div><span>Carregando motoristas…</span></div>';
+    const r = await api('/drivers');
+    if (r.status === 401) return;
+    if (!r.ok) {
+      if (!state.driversLoaded) $('drivers').innerHTML = emptyState('alert-triangle', 'Erro ao carregar', 'Não foi possível obter a lista de motoristas.');
+      else toast(r.data.error || 'Erro ao carregar motoristas.', 'error');
+      return;
+    }
+    state.drivers = r.data.drivers || [];
+    state.driversLoaded = true;
+    renderDrivers();
+  }
+
+  function renderDrivers() {
+    const ds = state.drivers;
+    $('driverCount').textContent = ds.length + (ds.length === 1 ? ' motorista' : ' motoristas');
+    if (!ds.length) {
+      $('drivers').innerHTML = emptyState('users', 'Nenhum motorista cadastrado', 'Cadastre um motorista pelo botão “Motorista” na visão da frota ou aprove um cadastro enviado pela área do motorista.');
+      return;
+    }
+    const rows = ds.map((d) => {
+      let actions = '';
+      if (d.status === 'PENDING') {
+        actions = '<button class="btn btn-success btn-sm" type="button" data-driver-action="approve" data-id="' + esc(d.id) + '">' + icon('user-check', 'i-sm') + ' Aprovar</button>' +
+          '<button class="btn btn-danger-soft btn-sm" type="button" data-driver-action="reject" data-id="' + esc(d.id) + '">' + icon('x', 'i-sm') + ' Rejeitar</button>';
+      } else if (d.status === 'ACTIVE') {
+        actions = '<button class="btn btn-danger-soft btn-sm" type="button" data-driver-action="reject" data-id="' + esc(d.id) + '">' + icon('power', 'i-sm') + ' Desativar</button>';
+      } else {
+        actions = '<button class="btn btn-secondary btn-sm" type="button" data-driver-action="approve" data-id="' + esc(d.id) + '">' + icon('rotate-ccw', 'i-sm') + ' Reativar</button>';
+      }
+      return '<tr>' +
+        '<td><div class="td-user"><span class="avatar">' + esc(F.initials(d.name)) + '</span><div><strong>' + esc(d.name) + '</strong><span>' + esc(d.email) + '</span></div></div></td>' +
+        '<td>' + esc(d.phone || '—') + '</td>' +
+        '<td>' + esc(d.license_number || '—') + '</td>' +
+        '<td><span class="badge ' + esc(d.status) + '">' + esc(DSTATUS[d.status] || d.status) + '</span></td>' +
+        '<td><div class="td-actions">' + actions + '</div></td>' +
+      '</tr>';
+    }).join('');
+    $('drivers').innerHTML = '<div class="table-wrap"><table class="data"><thead><tr><th>Motorista</th><th>Telefone</th><th>CNH</th><th>Status</th><th>Ações</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+
+  async function onDriverAction(action, id) {
+    const d = state.drivers.find((x) => x.id === id);
+    if (!d) return;
+    if (action === 'approve') {
+      const r = await api('/drivers/' + id + '/approve', { method: 'PATCH' });
+      if (r.status === 401) return;
+      if (!r.ok) return toast(r.data.error || 'Erro ao aprovar motorista.', 'error');
+      toast(d.name + (d.status === 'INACTIVE' ? ' reativado.' : ' aprovado e ativo.'), 'success');
+      loadDrivers();
+      return;
+    }
+    if (action === 'reject') {
+      const pending = d.status === 'PENDING';
+      const ok = await confirmDialog({
+        title: pending ? 'Rejeitar cadastro' : 'Desativar motorista',
+        message: pending ? 'Rejeitar o cadastro de ' + d.name + '?' : 'Desativar ' + d.name + '? O acesso dele será encerrado.',
+        confirmText: pending ? 'Rejeitar' : 'Desativar', danger: true
+      });
+      if (!ok) return;
+      const r = await api('/drivers/' + id + '/reject', { method: 'PATCH' });
+      if (r.status === 401) return;
+      if (!r.ok) return toast(r.data.error || 'Erro ao atualizar motorista.', 'error');
+      toast(pending ? 'Cadastro rejeitado.' : d.name + ' desativado.', 'success');
+      loadDrivers();
+    }
+  }
+
+  /* ======================================================================
+     MANUTENÇÃO / INSPEÇÃO
+     ====================================================================== */
+  async function loadQueue(silent) {
+    if (!silent && !state.queueLoaded) $('maint').innerHTML = '<div class="loading-block"><div class="spinner"></div><span>Carregando fila…</span></div>';
+    const r = await api('/maintenance/queue');
+    if (r.status === 401) return;
+    if (!r.ok) {
+      if (!silent || !state.queueLoaded) $('maint').innerHTML = emptyState('alert-triangle', 'Erro ao carregar', 'Não foi possível obter a fila de manutenção.');
+      return;
+    }
+    state.queue = r.data.vehicles || [];
+    state.queueLoaded = true;
+    const badge = $('maintBadge');
+    if (badge) { badge.textContent = state.queue.length; badge.classList.toggle('hidden', !state.queue.length); }
+    $('maintCount').textContent = state.queue.length ? state.queue.length + (state.queue.length === 1 ? ' veículo aguardando' : ' veículos aguardando') : '';
+    if (!state.queue.length) {
+      $('maint').innerHTML = emptyState('check-circle', 'Tudo em ordem', 'Nenhum veículo aguardando manutenção ou revisão neste momento.');
+      return;
+    }
+    $('maint').innerHTML = '<div class="grid">' + state.queue.map((v) => {
+      const cur = Number(v.current_odometer) || 0;
+      const last = Number(v.last_revision_odometer) || 0;
+      const thr = Math.max(1, Number(v.revision_threshold_km) || 10000);
+      const rem = last + thr - cur;
+      const pct = Math.round(Math.max(0, Math.min(1, (cur - last) / thr)) * 100);
+      const due = rem <= 0;
+      const revLine = v.status === 'AWAITING_REVISION'
+        ? '<div class="rev-line' + (due ? ' due' : '') + '"><span>' + (due ? 'Revisão vencida' : 'Revisão em ' + F.fmtKm(rem)) + '</span><b>' + F.fmtKm(cur) + '</b></div><div class="meter' + (due ? ' due' : '') + '"><span style="width:' + pct + '%"></span></div>'
+        : (v.maintenance_reason ? '<div class="info-row" style="margin-top:2px">' + icon('alert-triangle') + '<span>' + esc(v.maintenance_reason) + '</span></div>' : '');
+      return '<article class="vcard queue-card s-' + esc(v.status) + '">' +
+        '<div class="vcard-top"><span class="plate-box"><span class="plate-country">BRASIL</span>' + esc(v.plate) + '</span><span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span></div>' +
+        '<div class="vcard-model">' + esc(v.brand) + ' ' + esc(v.model) + (v.year ? ' · ' + esc(v.year) : '') + '</div>' +
+        '<div class="metric-label">' + icon('gauge', 'i-sm') + ' Hodômetro</div><div class="metric-value">' + F.fmtInt(cur) + ' <small>km</small></div>' +
+        '<div style="margin-top:12px">' + revLine + '</div>' +
+        (v.updated_at ? '<div class="info-row" style="margin-top:14px">' + icon('clock') + '<span>Na fila desde</span><b>' + esc(F.fmtDateTime(v.updated_at)) + '</b></div>' : '') +
+        '<div class="vcard-actions"><button class="btn btn-sm" type="button" data-action="inspect" data-id="' + esc(v.id) + '">' + icon('shield', 'i-sm') + ' Inspecionar veículo</button></div>' +
+      '</article>';
+    }).join('') + '</div>';
+  }
+
+  async function openInspection(id) {
+    state.inspectId = id;
+    state.checkup = {};
+    state.inspectNotes = '';
+    const r = await api('/vehicles/' + id + '/inspection');
+    if (r.status === 401) return;
+    if (!r.ok) return toast(r.data.error || 'Erro ao abrir inspeção.', 'error');
+    renderInspection(r.data);
+    F.openOverlay($('inspectModal'));
+  }
+
+  async function refreshInspection() {
+    if (!state.inspectId) return;
+    const r = await api('/vehicles/' + state.inspectId + '/inspection');
+    if (r.status === 401) return;
+    if (!r.ok) return toast(r.data.error || 'Erro ao atualizar inspeção.', 'error');
+    renderInspection(r.data);
+  }
+
+  function updateCheckupProgress() {
+    const el = $('checkupProgress');
+    if (!el) return;
+    const vals = Object.values(state.checkup);
+    const ok = vals.filter((v) => v === 'OK').length;
+    const nok = vals.filter((v) => v === 'NOK').length;
+    const na = vals.filter((v) => v === 'NA').length;
+    el.innerHTML = '<span>' + vals.length + ' itens avaliados</span>' +
+      '<span class="cp-pill ok">' + ok + ' OK</span>' +
+      '<span class="cp-pill nok">' + nok + ' não conf.</span>' +
+      '<span class="cp-pill na">' + na + ' N/A</span>';
+  }
+
+  function renderInspection(data) {
+    const v = data.vehicle, chks = data.checklists || [], mos = data.maintenance || [];
+    $('inspTitle').textContent = 'Inspeção — ' + v.plate;
+    $('inspSub').innerHTML = esc(v.brand + ' ' + v.model + ' · ' + v.year) + ' · <span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span>';
+
+    let html = '<div class="inspect-head">' +
+      '<div class="ih-copy"><strong><span class="plate-box">' + esc(v.plate) + '</span> ' + esc(v.brand) + ' ' + esc(v.model) + '</strong>' +
+      '<span>Hodômetro: ' + F.fmtKm(v.current_odometer) + ' · Marco de revisão: ' + F.fmtKm(v.last_revision_odometer) + ' · Intervalo: ' + F.fmtKm(v.revision_threshold_km) + '</span></div>' +
+      '<span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span>' +
+    '</div>';
+
+    if (mos.length) {
+      html += '<h4 class="sec">' + icon('alert-triangle') + ' Motivos em aberto <span class="count">' + mos.length + '</span></h4>' +
+        mos.map((m) => '<div class="reason">' + icon('alert-triangle') + '<span>' + esc(m.reason) + ' <small style="opacity:.75">· ' + esc(F.fmtDateTime(m.created_at)) + '</small></span></div>').join('');
+    }
+
+    html += '<h4 class="sec">' + icon('clipboard') + ' Checklists do motorista <span class="count">' + chks.length + '</span></h4>';
+    if (!chks.length) {
+      html += '<p class="muted" style="font-size:13px">Nenhum checklist registrado para este veículo.</p>';
+    } else {
+      html += chks.map((c) => {
+        const tipo = c.type === 'RETURN' ? 'Retorno' : 'Saída';
+        const pneu = truthy(c.tires_ok) ? '<span class="pill good">Pneus OK</span>' : '<span class="pill bad">Pneus com problema</span>';
+        const avaria = truthy(c.has_body_damage) ? '<span class="pill bad">Com avaria</span>' : '<span class="pill good">Sem avaria</span>';
+        const acts = c.status === 'SUBMITTED'
+          ? '<div class="chk-acts"><button class="btn btn-success btn-sm" type="button" data-chk-action="approve" data-id="' + esc(c.id) + '">' + icon('check', 'i-sm') + ' Aprovar</button>' +
+            '<button class="btn btn-danger-soft btn-sm" type="button" data-chk-action="reject" data-id="' + esc(c.id) + '">' + icon('x', 'i-sm') + ' Reprovar</button></div>'
+          : '';
+        return '<div class="chk"><div class="chk-head"><b>Checklist de ' + tipo + '</b><span class="badge ' + esc(c.status) + '">' + esc(CSTATUS[c.status] || c.status) + '</span></div>' +
+          '<div class="chk-det"><span>Combustível: <b>' + (+c.fuel_level) + '%</b></span>' + pneu + avaria + '<span>· ' + esc(F.fmtDateTime(c.created_at)) + '</span></div>' +
+          (c.notes ? '<div class="chk-notes">Obs.: ' + esc(c.notes) + '</div>' : '') + acts + '</div>';
+      }).join('');
+    }
+
+    html += '<h4 class="sec">' + icon('shield') + ' Check-up técnico do revisor</h4>' +
+      '<p class="muted" style="font-size:12.5px;margin-bottom:10px">Marque cada item. Qualquer “Não conf.” impede a liberação do veículo.</p>' +
+      '<div class="checkup-progress" id="checkupProgress"></div>';
+
+    CHECKUP.forEach((g) => {
+      html += '<div class="cgroup">' + esc(g.group) + '</div>';
+      g.items.forEach((it) => {
+        if (!Object.prototype.hasOwnProperty.call(state.checkup, it)) state.checkup[it] = 'OK';
+        const cur = state.checkup[it];
+        html += '<div class="ci"><span class="ci-l">' + esc(it) + '</span><div class="ci-btns" data-item="' + esc(it) + '">' +
+          [['OK', 'OK', 'sel-ok'], ['NOK', 'Não conf.', 'sel-nok'], ['NA', 'N/A', 'sel-na']].map((o) =>
+            '<button type="button" data-s="' + o[0] + '" class="' + (cur === o[0] ? o[2] : '') + '">' + o[1] + '</button>'
+          ).join('') +
+        '</div></div>';
+      });
+    });
+
+    html += '<div class="field" style="margin-top:16px"><label for="inspNotes">Observações da inspeção</label>' +
+      '<textarea id="inspNotes" placeholder="Descreva problemas encontrados ou observações relevantes…">' + esc(state.inspectNotes || '') + '</textarea></div>';
+
+    $('inspectBody').innerHTML = html;
+    updateCheckupProgress();
+  }
+
+  async function validateChecklist(cid, approve) {
+    setLoading($('inspRelease'), false);
+    const r = await api('/checklists/' + cid + '/validate', { method: 'PATCH', body: { approve: !!approve } });
+    if (r.status === 401) return;
+    if (!r.ok) return toast(r.data.error || 'Erro ao validar checklist.', 'error');
+    toast(approve ? 'Checklist aprovado.' : 'Checklist reprovado. Veículo mantido em manutenção.', approve ? 'success' : 'warning');
+    await refreshInspection();
+    loadQueue(true);
+  }
+
+  async function releaseVehicle() {
+    if (!state.inspectId) return;
+    const notesEl = $('inspNotes');
+    const notes = notesEl ? notesEl.value.trim() : '';
+    const nok = Object.keys(state.checkup).filter((k) => state.checkup[k] === 'NOK');
+    let ok;
+    if (nok.length) {
+      ok = await confirmDialog({
+        title: 'Itens não conformes',
+        message: 'Há ' + nok.length + ' item(ns) não conforme(s):\n• ' + nok.join('\n• ') + '\n\nO veículo NÃO será liberado e permanece em manutenção. Registrar a inspeção assim mesmo?',
+        confirmText: 'Registrar inspeção', danger: true
+      });
+    } else {
+      ok = await confirmDialog({
+        title: 'Liberar veículo',
+        message: 'Todos os itens estão conformes. Liberar o veículo para uso?',
+        confirmText: 'Liberar veículo'
+      });
+    }
+    if (!ok) return;
+    const btn = $('inspRelease');
+    setLoading(btn, true);
+    const r = await api('/vehicles/' + state.inspectId + '/release', { method: 'PATCH', body: { items: state.checkup, notes } });
+    setLoading(btn, false);
+    if (r.status === 401) return;
+    if (!r.ok) return toast(r.data.error || 'Erro ao registrar inspeção.', 'error');
+    F.closeOverlay($('inspectModal'));
+    state.inspectId = null;
+    if (!r.data.released) {
+      if (r.data.status === 'AWAITING_REVISION') toast('Inspeção concluída. O veículo segue aguardando revisão por quilometragem.', 'info');
+      else toast('Inspeção registrada. Veículo mantido em manutenção pelos itens não conformes.', 'warning');
+    } else {
+      toast('Inspeção aprovada. Veículo liberado e disponível para uso.', 'success');
+    }
+    loadQueue(true);
+    loadFleet(true);
+  }
+
+  /* ======================================================================
+     RELATÓRIOS
+     ====================================================================== */
+  function initReports() {
+    if (state.reportsInited) { runReport(); return; }
+    state.reportsInited = true;
+    $('repChips').innerHTML = REPORTS.map((r) =>
+      '<button class="rep-chip" type="button" role="tab" data-k="' + r.k + '">' + icon(r.icon) + ' ' + esc(r.label) + '</button>'
+    ).join('');
+    selectReport('summary');
+  }
+
+  async function selectReport(k) {
+    state.activeReport = k;
+    const def = REPORTS.find((r) => r.k === k) || {};
+    if (def.entity) {
+      await fillEntity(def.entity);
+      $('repEntityWrap').classList.remove('hidden');
+      $('repEntityWrap').firstChild.textContent = 'Selecione ' + (ENTITY_LABELS[def.entity] || '') + ' ';
+    } else {
+      $('repEntityWrap').classList.add('hidden');
+    }
+    $('repPeriodWrap').classList.toggle('hidden', !def.period);
+    runReport();
+  }
+
+  async function fillEntity(type) {
+    let list = state.entityCache[type];
+    if (!list) {
+      if (type === 'DRIVER' || type === 'REVIEWER') {
+        const r = await api('/users?role=' + type);
+        if (r.status === 401) return;
+        list = ((r.data && r.data.users) || []).map((u) => ({ id: u.id, label: u.name + ' (' + u.email + ')' }));
+      } else {
+        const r = await api('/vehicles');
+        if (r.status === 401) return;
+        list = ((r.data && r.data.vehicles) || []).map((v) => ({ id: v.id, label: v.plate + ' — ' + (v.brand || '') + ' ' + (v.model || '') }));
+      }
+      state.entityCache[type] = list;
+    }
+    $('repEntity').innerHTML = list.length
+      ? list.map((o) => '<option value="' + esc(o.id) + '">' + esc(o.label) + '</option>').join('')
+      : '<option value="">(nenhum cadastrado)</option>';
+  }
+
+  function reportPeriodText() {
+    const def = REPORTS.find((r) => r.k === state.activeReport) || {};
+    let title = def.label || state.activeReport;
+    if (def.period) {
+      const s = $('repGran');
+      const g = s.options[s.selectedIndex];
+      if (g) title += ' — ' + g.text;
+    }
+    let per = 'todo o período';
+    const f = $('repFrom').value, t = $('repTo').value;
+    if (f && t) per = 'de ' + F.fmtDate(f) + ' a ' + F.fmtDate(t);
+    else if (f) per = 'a partir de ' + F.fmtDate(f);
+    else if (t) per = 'até ' + F.fmtDate(t);
+    return { title, period: per };
+  }
+
+  function printHead() {
+    const def = REPORTS.find((r) => r.k === state.activeReport) || { label: state.activeReport };
+    let title = def.label || state.activeReport;
+    if (def.period) {
+      const s = $('repGran');
+      const g = s.options[s.selectedIndex];
+      if (g) title += ' — ' + g.text;
+    }
+    const per = reportPeriodText().period;
+    return '<div class="rep-printhead"><div class="ph-title">Controle de Frota — ' + esc(title) + '</div>' +
+      '<div class="ph-sub">Período: ' + esc(per) + ' · Gerado em ' + esc(new Date().toLocaleString('pt-BR')) + '</div></div>';
+  }
+
+  async function runReport() {
+    const area = $('reportArea');
+    area.innerHTML = '<div class="loading-block"><div class="spinner"></div><span>Gerando relatório…</span></div>';
+    document.querySelectorAll('.rep-chip').forEach((b) => b.classList.toggle('on', b.getAttribute('data-k') === state.activeReport));
+    const def = REPORTS.find((r) => r.k === state.activeReport) || {};
+    const endpoint = def.period ? $('repGran').value : state.activeReport;
+    const qs = [];
+    if ($('repFrom').value) qs.push('from=' + encodeURIComponent($('repFrom').value));
+    if ($('repTo').value) qs.push('to=' + encodeURIComponent($('repTo').value));
+    if (def.entity) {
+      const id = $('repEntity').value;
+      if (!id) {
+        area.innerHTML = emptyState('users', 'Nenhum cadastro disponível', 'Não há ' + (ENTITY_LABELS[def.entity] || 'cadastro').toLowerCase() + ' para este relatório.');
+        return;
+      }
+      qs.push('id=' + encodeURIComponent(id));
+    }
+    const r = await api('/reports/' + endpoint + (qs.length ? '?' + qs.join('&') : ''));
+    if (r.status === 401) return;
+    if (!r.ok) {
+      area.innerHTML = emptyState('alert-triangle', 'Erro ao gerar o relatório', r.data.error || 'Tente novamente em instantes.');
+      return;
+    }
+    const info = reportPeriodText();
+    const screenHead = '<div class="report-head"><div class="report-title"><h3>' + esc(info.title) + '</h3><span class="report-sub">Período: ' + esc(info.period) + '</span></div></div>';
+    area.innerHTML = printHead() + screenHead + renderReport(r.data);
+  }
+
+  function cards(list) {
+    return '<div class="rep-cards">' + list.map((c) =>
+      '<div class="rep-card"><div class="v">' + esc(String(c[1])) + '</div><div class="l">' + esc(c[0]) + '</div></div>'
+    ).join('') + '</div>';
+  }
+
+  function repTable(headers, rows) {
+    if (!rows.length) return '<div class="empty-state" style="padding:30px 18px"><p>Sem dados para o período selecionado.</p></div>';
+    return '<div class="rep-tablewrap"><table class="rep-table"><thead><tr>' +
+      headers.map((h) => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
+      rows.map((r) => '<tr>' + r.map((c) => '<td>' + (c == null ? '' : esc(String(c))) + '</td>').join('') + '</tr>').join('') +
+      '</tbody></table></div>';
+  }
+
+  function barChart(items, opts) {
+    // items: [{ label, value, title }]
+    if (!items.length) return '';
+    const max = Math.max(1, ...items.map((i) => Number(i.value) || 0));
+    if (max <= 0) return '';
+    const cols = items.map((it) => {
+      const h = Math.max(3, Math.round(((Number(it.value) || 0) / max) * 100));
+      return '<div class="chart-col" title="' + esc(it.title || (it.label + ': ' + it.value)) + '"><span class="bar" style="height:' + h + '%"></span><span class="lbl">' + esc(it.label) + '</span></div>';
+    }).join('');
+    return '<div class="chart-wrap"><div class="chart-title">' + esc(opts.title) + '</div><div class="chart-bars' + (opts.cls ? ' ' + opts.cls : '') + '">' + cols + '</div></div>';
+  }
+
+  function hBarChart(items, title) {
+    const max = Math.max(1, ...items.map((i) => Number(i.value) || 0));
+    if (!items.length || max <= 0) return '';
+    return '<div class="chart-wrap"><div class="chart-title">' + esc(title) + '</div><div class="chart-list">' +
+      items.map((it) => '<div class="chart-row"><span class="name" title="' + esc(it.label) + '">' + esc(it.label) + '</span><span class="track"><span style="width:' + Math.max(2, Math.round(((Number(it.value) || 0) / max) * 100)) + '%"></span></span><span class="val">' + esc(String(it.value)) + '</span></div>').join('') +
+    '</div></div>';
+  }
+
+  function renderReport(d) {
+    if (d.type === 'summary') {
+      const t = d.trips || {}, vs = d.vehiclesByStatus || {}, ins = d.inspections || {};
+      let html = cards([
+        ['Viagens (total)', (+t.total_trips || 0)], ['Concluídas', (+t.completed || 0)], ['Em andamento', (+t.active || 0)],
+        ['Abortadas', (+t.aborted || 0)], ['Km rodados', F.fmtKm(t.total_km)], ['Tempo em rota', F.fmtMin(t.total_min)],
+        ['Motoristas ativos', (+d.activeDrivers || 0)], ['Revisores ativos', (+d.activeReviewers || 0)],
+        ['Inspeções', (+ins.total || 0) + ' (' + (+ins.approved || 0) + ' aprov.)'], ['Manutenções abertas', (+d.openMaintenance || 0)]
+      ]);
+      const stat = Object.keys(vs);
+      if (stat.length) {
+        html += '<h3 class="rep-h">Frota por status</h3>' + repTable(['Status', 'Veículos'], stat.map((s) => [VST[s] || s, vs[s]]));
+      }
+      return html;
+    }
+    if (d.type === 'by-driver') {
+      return repTable(['Motorista', 'Viagens', 'Km', 'Tempo', 'Última viagem'], (d.rows || []).map((r) => [r.name, r.trips, F.fmtKm(r.km), F.fmtMin(r.minutes), F.fmtDate(r.last_trip)]));
+    }
+    if (d.type === 'by-vehicle') {
+      return repTable(['Placa', 'Modelo', 'Status', 'Viagens', 'Km', 'Tempo', 'Manut.', 'Hodômetro'], (d.rows || []).map((r) => [r.plate, ((r.brand || '') + ' ' + (r.model || '')).trim(), VST[r.status] || r.status, r.trips, F.fmtKm(r.km), F.fmtMin(r.minutes), r.maint_total, F.fmtKm(r.current_odometer)]));
+    }
+    if (d.type === 'by-hour') {
+      const rows = d.rows || [];
+      const chart = barChart(rows.map((r) => ({ label: r.hour.slice(0, 2), value: +r.trips, title: r.hour + ' · ' + r.trips + ' viagem(ns)' })), { title: 'Viagens iniciadas por horário', cls: 'chart-hours' });
+      return chart + repTable(['Horário', 'Viagens iniciadas'], rows.map((r) => [r.hour, r.trips]));
+    }
+    if (d.type === 'by-day') {
+      const rows = d.rows || [];
+      const chrono = rows.slice(0, 14).reverse();
+      const chart = barChart(chrono.map((r) => ({ label: F.fmtDate(r.d).slice(0, 5), value: +r.trips, title: F.fmtDate(r.d) + ' · ' + r.trips + ' viagem(ns) · ' + F.fmtKm(r.km) })), { title: 'Viagens por dia (últimos dias com movimento)' });
+      return chart + repTable(['Dia', 'Viagens', 'Km'], rows.map((r) => [F.fmtDate(r.d), r.trips, F.fmtKm(r.km)]));
+    }
+    if (d.type === 'by-week') {
+      const rows = d.rows || [];
+      const chrono = rows.slice(0, 12).reverse();
+      const chart = hBarChart(chrono.map((r) => ({ label: 'Sem ' + r.wk, value: +r.trips })), 'Viagens por semana');
+      return chart + repTable(['Semana', 'Início', 'Fim', 'Viagens', 'Km'], rows.map((r) => [r.wk, F.fmtDate(r.ini), F.fmtDate(r.fim), r.trips, F.fmtKm(r.km)]));
+    }
+    if (d.type === 'by-month') {
+      const rows = d.rows || [];
+      const chrono = rows.slice(0, 12).reverse();
+      const fmtYm = (ym) => { const p = String(ym || '').split('-'); return p.length === 2 ? p[1] + '/' + p[0] : ym; };
+      const chart = hBarChart(chrono.map((r) => ({ label: fmtYm(r.ym), value: +r.trips })), 'Viagens por mês');
+      return chart + repTable(['Mês', 'Viagens', 'Km'], rows.map((r) => [r.ym, r.trips, F.fmtKm(r.km)]));
+    }
+    if (d.type === 'revisions') {
+      const m = d.maintenance || {};
+      let html = cards([['Ordens de manutenção', (+m.total || 0)], ['Abertas', (+m.open || 0)], ['Fechadas', (+m.closed || 0)]]);
+      html += '<h3 class="rep-h">Inspeções por revisor</h3>' + repTable(['Revisor', 'Total', 'Aprovadas', 'Reprovadas', 'Última'], (d.byReviewer || []).map((r) => [r.reviewer, r.total, r.approved, r.reproved, F.fmtDate(r.last_at)]));
+      return html;
+    }
+    if (d.type === 'driver-vehicle') {
+      return repTable(['Motorista', 'Placa', 'Modelo', 'Viagens', 'Km'], (d.rows || []).map((r) => [r.driver, r.plate, r.model, r.trips, F.fmtKm(r.km)]));
+    }
+    if (d.type === 'driver-detail') {
+      const u = d.driver || {}, tt = d.totals || {};
+      let html = '<h3 class="rep-h">' + esc(u.name || '') + ' <span class="rep-mut">· ' + esc(u.email || '') + (u.license_number ? ' · CNH ' + esc(u.license_number) : '') + '</span></h3>';
+      html += cards([['Viagens', (+tt.trips || 0)], ['Concluídas', (+tt.completed || 0)], ['Km rodados', F.fmtKm(tt.km)], ['Tempo em rota', F.fmtMin(tt.minutes)]]);
+      html += '<h3 class="rep-h">Viagens</h3>' + repTable(['Início', 'Veículo', 'Status', 'Km', 'Tempo'], (d.trips || []).map((t) => [F.fmtDateTime(t.started_at), t.plate + ' ' + (t.model || ''), TST[t.status] || t.status, t.km == null ? '—' : F.fmtKm(t.km), t.minutes == null ? '—' : F.fmtMin(t.minutes)]));
+      return html;
+    }
+    if (d.type === 'vehicle-detail') {
+      const v = d.vehicle || {}, tt = d.totals || {};
+      let html = '<h3 class="rep-h">' + esc(v.plate || '') + ' <span class="rep-mut">· ' + esc(((v.brand || '') + ' ' + (v.model || '')).trim()) + ' ' + esc(String(v.year || '')) + ' · ' + esc(VST[v.status] || v.status || '') + '</span></h3>';
+      html += cards([['Viagens', (+tt.trips || 0)], ['Km rodados', F.fmtKm(tt.km)], ['Tempo em rota', F.fmtMin(tt.minutes)], ['Hodômetro', F.fmtKm(v.current_odometer)], ['Última revisão (km)', F.fmtKm(v.last_revision_odometer)]]);
+      html += '<h3 class="rep-h">Viagens</h3>' + repTable(['Início', 'Motorista', 'Status', 'Km', 'Tempo'], (d.trips || []).map((t) => [F.fmtDateTime(t.started_at), t.driver, TST[t.status] || t.status, t.km == null ? '—' : F.fmtKm(t.km), t.minutes == null ? '—' : F.fmtMin(t.minutes)]));
+      html += '<h3 class="rep-h">Inspeções</h3>' + repTable(['Data', 'Revisor', 'Resultado'], (d.inspections || []).map((i) => [F.fmtDateTime(i.created_at), i.reviewer, (+i.approved === 1 ? 'Aprovado' : 'Reprovado')]));
+      html += '<h3 class="rep-h">Manutenções</h3>' + repTable(['Aberta em', 'Motivo', 'Situação', 'Fechada em'], (d.maintenance || []).map((m) => [F.fmtDateTime(m.created_at), m.reason, (+m.is_open === 1 ? 'Aberta' : 'Fechada'), F.fmtDateTime(m.closed_at)]));
+      return html;
+    }
+    if (d.type === 'reviewer-detail') {
+      const u = d.reviewer || {}, tt = d.totals || {};
+      let html = '<h3 class="rep-h">' + esc(u.name || '') + ' <span class="rep-mut">· ' + esc(u.email || '') + '</span></h3>';
+      html += cards([['Inspeções', (+tt.total || 0)], ['Aprovadas', (+tt.approved || 0)], ['Reprovadas', (+tt.reproved || 0)]]);
+      html += '<h3 class="rep-h">Inspeções realizadas</h3>' + repTable(['Data', 'Veículo', 'Resultado', 'Observações'], (d.inspections || []).map((i) => [F.fmtDateTime(i.created_at), i.plate + ' ' + (i.model || ''), (+i.approved === 1 ? 'Aprovado' : 'Reprovado'), (i.notes || '—')]));
+      return html;
+    }
+    return emptyState('info', 'Relatório não reconhecido', 'Escolha outro tipo de relatório.');
+  }
+
+  function exportCSV() {
+    const area = $('reportArea');
+    const tables = area.querySelectorAll('table');
+    if (!tables.length) {
+      toast('Não há tabela para exportar neste relatório.', 'info');
+      return;
+    }
+    const def = REPORTS.find((r) => r.k === state.activeReport) || { label: 'relatorio' };
+    const info = reportPeriodText();
+    const csvEsc = (v) => {
+      v = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+      return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    };
+    const sections = [];
+    sections.push(csvEsc('Relatório: ' + info.title));
+    sections.push(csvEsc('Período: ' + info.period));
+    sections.push(csvEsc('Gerado em: ' + new Date().toLocaleString('pt-BR')));
+    const cardEls = area.querySelectorAll('.rep-card');
+    if (cardEls.length) {
+      const cardsRows = ['Indicador;Valor'];
+      cardEls.forEach((c) => {
+        cardsRows.push(csvEsc((c.querySelector('.l') || {}).textContent || '') + ';' + csvEsc((c.querySelector('.v') || {}).textContent || ''));
+      });
+      sections.push(cardsRows.join('\r\n'));
+    }
+    tables.forEach((t) => {
+      const rows = [];
+      t.querySelectorAll('tr').forEach((tr) => {
+        const cells = Array.from(tr.querySelectorAll('th,td')).map((td) => csvEsc(td.textContent));
+        if (cells.length) rows.push(cells.join(';'));
+      });
+      if (rows.length) sections.push(rows.join('\r\n'));
+    });
+    const content = '\uFEFF' + sections.join('\r\n\r\n') + '\r\n';
+    const stamp = new Date().toISOString().slice(0, 10);
+    F.downloadFile('relatorio-' + state.activeReport + '-' + stamp + '.csv', content, 'text/csv;charset=utf-8');
+    toast('Arquivo CSV gerado com sucesso.', 'success');
+  }
+
+  /* ======================================================================
+     EVENTOS
+     ====================================================================== */
+  function updatePeekIcon() {
+    const input = $('password'), btn = $('togglePass');
+    if (!input || !btn) return;
+    const visible = input.type === 'text';
+    btn.innerHTML = icon(visible ? 'eye-off' : 'eye');
+    btn.setAttribute('aria-label', visible ? 'Ocultar senha' : 'Mostrar senha');
+  }
+
+  function wireEvents() {
+    // login
+    $('roleMotorista').addEventListener('click', () => chooseRole('DRIVER'));
+    $('roleRevisor').addEventListener('click', () => chooseRole('REVIEWER'));
+    $('roleAdmin').addEventListener('click', () => chooseRole('ADMIN'));
+    $('backToRoles').addEventListener('click', backToRoles);
+    $('loginForm').addEventListener('submit', doLogin);
+    $('togglePass').addEventListener('click', () => {
+      const input = $('password');
+      input.type = input.type === 'password' ? 'text' : 'password';
+      updatePeekIcon();
+    });
+
+    // sidebar / navegação
+    $('menuBtn').addEventListener('click', openSidebar);
+    $('sidebarClose').addEventListener('click', closeSidebar);
+    $('sidebarBackdrop').addEventListener('click', closeSidebar);
+    $('sidebar').addEventListener('click', (e) => {
+      const tabBtn = e.target.closest('[data-tab]');
+      if (tabBtn) { showTab(tabBtn.getAttribute('data-tab')); return; }
+      const areaBtn = e.target.closest('[data-area]');
+      if (areaBtn) { goArea(areaBtn.getAttribute('data-area')); return; }
+      if (e.target.closest('#logoutBtn')) logout();
+    });
+
+    // frota
+    $('refreshBtn').addEventListener('click', () => loadFleet());
+    $('newVehicleBtn').addEventListener('click', () => openVehicleModal(null));
+    $('newDriverBtn').addEventListener('click', () => openUserModal('DRIVER'));
+    $('newReviewerBtn').addEventListener('click', () => openUserModal('REVIEWER'));
+    $('fleetSearch').addEventListener('input', F.debounce(renderFleetList, 180));
+    $('fleetStatus').addEventListener('change', () => { renderSummary(); renderFleetList(); });
+    $('summary').addEventListener('click', (e) => {
+      const btn = e.target.closest('button.stat');
+      if (!btn) return;
+      $('fleetStatus').value = btn.getAttribute('data-status') || '';
+      renderSummary();
+      renderFleetList();
+    });
+    $('fleet').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action]');
+      if (!btn) return;
+      onFleetAction(btn.getAttribute('data-action'), btn.getAttribute('data-id'));
+    });
+
+    // motoristas
+    $('refreshDriversBtn').addEventListener('click', () => loadDrivers());
+    $('drivers').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-driver-action]');
+      if (!btn) return;
+      onDriverAction(btn.getAttribute('data-driver-action'), btn.getAttribute('data-id'));
+    });
+
+    // manutenção
+    $('refreshMaintBtn').addEventListener('click', () => loadQueue());
+    $('maint').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action="inspect"]');
+      if (btn) openInspection(btn.getAttribute('data-id'));
+    });
+    $('inspectBody').addEventListener('click', (e) => {
+      const chkBtn = e.target.closest('[data-chk-action]');
+      if (chkBtn) { validateChecklist(chkBtn.getAttribute('data-id'), chkBtn.getAttribute('data-chk-action') === 'approve'); return; }
+      const seg = e.target.closest('.ci-btns button');
+      if (!seg) return;
+      const box = seg.closest('.ci-btns');
+      const item = box.getAttribute('data-item');
+      const s = seg.getAttribute('data-s');
+      box.querySelectorAll('button').forEach((x) => { x.className = ''; });
+      seg.className = s === 'OK' ? 'sel-ok' : (s === 'NOK' ? 'sel-nok' : 'sel-na');
+      state.checkup[item] = s;
+      updateCheckupProgress();
+    });
+    $('inspectBody').addEventListener('input', (e) => {
+      if (e.target && e.target.id === 'inspNotes') state.inspectNotes = e.target.value;
+    });
+
+    // modais
+    $('vehicleModal').addEventListener('click', (e) => { if (e.target === $('vehicleModal')) closeVehicleModal(); });
+    $('vehicleModal').addEventListener('overlay-close', closeVehicleModal);
+    $('vmClose').addEventListener('click', closeVehicleModal);
+    $('vmCancel').addEventListener('click', closeVehicleModal);
+    $('vehicleForm').addEventListener('submit', saveVehicle);
+    $('vmPlate').addEventListener('input', () => { $('vmPlate').value = $('vmPlate').value.toUpperCase().replace(/[^A-Za-z0-9]/g, ''); });
+
+    $('userModal').addEventListener('click', (e) => { if (e.target === $('userModal')) closeUserModal(); });
+    $('userModal').addEventListener('overlay-close', closeUserModal);
+    $('umClose').addEventListener('click', closeUserModal);
+    $('umCancel').addEventListener('click', closeUserModal);
+    $('userForm').addEventListener('submit', saveUser);
+    $('umMode').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-m]');
+      if (b) setUserMode(b.getAttribute('data-m'));
+    });
+    $('umPick').addEventListener('change', onPickUser);
+
+    $('inspectModal').addEventListener('click', (e) => { if (e.target === $('inspectModal')) F.closeOverlay($('inspectModal')); });
+    $('inspectModal').addEventListener('overlay-close', () => F.closeOverlay($('inspectModal')));
+    $('inspClose').addEventListener('click', () => F.closeOverlay($('inspectModal')));
+    $('inspCloseX').addEventListener('click', () => F.closeOverlay($('inspectModal')));
+    $('inspRelease').addEventListener('click', releaseVehicle);
+
+    // relatórios
+    $('repChips').addEventListener('click', (e) => {
+      const b = e.target.closest('.rep-chip');
+      if (b) selectReport(b.getAttribute('data-k'));
+    });
+    $('repApply').addEventListener('click', runReport);
+    $('repClear').addEventListener('click', () => { $('repFrom').value = ''; $('repTo').value = ''; runReport(); });
+    $('repEntity').addEventListener('change', runReport);
+    $('repGran').addEventListener('change', runReport);
+    $('repPrint').addEventListener('click', () => window.print());
+    $('repCsv').addEventListener('click', exportCSV);
+  }
+
+  F.onUnauthorized(handleUnauthorized);
+  let booted = false;
+  function start() { if (booted) return; booted = true; boot(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();

@@ -14,19 +14,32 @@ class UserController {
 
     public static function create(array $b): void {
         Auth::requireRole('ADMIN');
-        foreach (['name', 'email', 'password', 'role'] as $f) {
-            if (empty($b[$f])) { http_response_code(422); echo json_encode(['error' => "Campo obrigatório: $f"]); return; }
+        $name = trim((string)($b['name'] ?? ''));
+        $email = Validate::normalizeEmail((string)($b['email'] ?? ''));
+        $password = (string)($b['password'] ?? '');
+        $role = strtoupper(trim((string)($b['role'] ?? '')));
+        $phone = isset($b['phone']) ? trim((string)$b['phone']) : null;
+        $license = isset($b['license_number']) ? trim((string)$b['license_number']) : null;
+
+        if (!Validate::text($name, 2, 120)) {
+            http_response_code(422); echo json_encode(['error' => 'Informe um nome com 2 a 120 caracteres']); return;
         }
-        $role = strtoupper((string)$b['role']);
+        if (!Validate::email($email)) {
+            http_response_code(422); echo json_encode(['error' => 'E-mail inválido']); return;
+        }
         if (!in_array($role, ['DRIVER', 'REVIEWER'], true)) {
             http_response_code(422); echo json_encode(['error' => 'role deve ser DRIVER ou REVIEWER']); return;
         }
-        if (strlen((string)$b['password']) < 6) {
-            http_response_code(422); echo json_encode(['error' => 'A senha deve ter ao menos 6 caracteres']); return;
+        if (!Validate::password($password)) {
+            http_response_code(422); echo json_encode(['error' => 'A senha deve ter entre 6 e 72 caracteres']); return;
         }
+        if (!Validate::optionalText($phone, 20) || !Validate::optionalText($license, 30)) {
+            http_response_code(422); echo json_encode(['error' => 'Telefone ou CNH com tamanho inválido']); return;
+        }
+
         $pdo = Database::pdo();
         $ex = $pdo->prepare('SELECT 1 FROM users WHERE email = ?');
-        $ex->execute([$b['email']]);
+        $ex->execute([$email]);
         if ($ex->fetch()) { http_response_code(409); echo json_encode(['error' => 'E-mail já cadastrado']); return; }
 
         $id = Database::uuid();
@@ -34,10 +47,10 @@ class UserController {
             'INSERT INTO users (id,name,email,password_hash,phone,license_number,role,status)
              VALUES (?,?,?,?,?,?,?,?)'
         )->execute([
-            $id, $b['name'], $b['email'],
-            password_hash($b['password'], PASSWORD_BCRYPT, ['cost' => 12]),
-            $b['phone'] ?? null,
-            $role === 'DRIVER' ? ($b['license_number'] ?? null) : null,
+            $id, $name, $email,
+            password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]),
+            $phone !== '' ? $phone : null,
+            $role === 'DRIVER' && $license !== null && $license !== '' ? $license : null,
             $role, 'ACTIVE',
         ]);
         http_response_code(201);
@@ -52,12 +65,24 @@ class UserController {
         if (!$st->fetch()) { http_response_code(404); echo json_encode(['error' => 'Usuário não encontrado']); return; }
 
         $set = []; $vals = [];
-        if (isset($b['name']) && trim((string)$b['name']) !== '') { $set[] = 'name = ?'; $vals[] = $b['name']; }
-        if (array_key_exists('phone', $b))          { $set[] = 'phone = ?';          $vals[] = $b['phone'] ?: null; }
-        if (array_key_exists('license_number', $b)) { $set[] = 'license_number = ?'; $vals[] = $b['license_number'] ?: null; }
-        if (!empty($b['password'])) {
-            if (strlen((string)$b['password']) < 6) { http_response_code(422); echo json_encode(['error' => 'A senha deve ter ao menos 6 caracteres']); return; }
-            $set[] = 'password_hash = ?'; $vals[] = password_hash($b['password'], PASSWORD_BCRYPT, ['cost' => 12]);
+        if (array_key_exists('name', $b)) {
+            $name = is_string($b['name']) ? trim($b['name']) : '';
+            if (!Validate::text($name, 2, 120)) { http_response_code(422); echo json_encode(['error' => 'Informe um nome com 2 a 120 caracteres']); return; }
+            $set[] = 'name = ?'; $vals[] = $name;
+        }
+        if (array_key_exists('phone', $b)) {
+            $phone = $b['phone'] === null ? null : trim((string)$b['phone']);
+            if (!Validate::optionalText($phone, 20)) { http_response_code(422); echo json_encode(['error' => 'Telefone inválido']); return; }
+            $set[] = 'phone = ?'; $vals[] = $phone === '' ? null : $phone;
+        }
+        if (array_key_exists('license_number', $b)) {
+            $license = $b['license_number'] === null ? null : trim((string)$b['license_number']);
+            if (!Validate::optionalText($license, 30)) { http_response_code(422); echo json_encode(['error' => 'CNH inválida']); return; }
+            $set[] = 'license_number = ?'; $vals[] = $license === '' ? null : $license;
+        }
+        if (isset($b['password']) && $b['password'] !== '') {
+            if (!Validate::password($b['password'])) { http_response_code(422); echo json_encode(['error' => 'A senha deve ter entre 6 e 72 caracteres']); return; }
+            $set[] = 'password_hash = ?'; $vals[] = password_hash((string)$b['password'], PASSWORD_BCRYPT, ['cost' => 12]);
         }
         if (!$set) { http_response_code(422); echo json_encode(['error' => 'Nada para atualizar']); return; }
         $vals[] = $id;
