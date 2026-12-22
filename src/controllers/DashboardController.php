@@ -71,20 +71,58 @@ class DashboardController {
             if ($isMoving) $moving[] = $item; else $stopped[] = $item;
         }
 
-        $activeDrivers = $pdo->query("SELECT id, name, phone, license_expiry, activity_status FROM users WHERE role = 'DRIVER' AND status = 'ACTIVE' ORDER BY name")->fetchAll();
+        $activeDrivers = $pdo->query(
+            "SELECT u.id, u.name, u.phone, u.license_expiry, u.activity_status, u.assigned_vehicle_id,
+                    av.plate AS assigned_plate, av.brand AS assigned_brand, av.model AS assigned_model
+               FROM users u
+               LEFT JOIN vehicles av ON av.id = u.assigned_vehicle_id
+              WHERE u.role = 'DRIVER' AND u.status = 'ACTIVE' AND u.activity_status = 'ATIVO'
+              ORDER BY u.name"
+        )->fetchAll();
         $busy = [];
         foreach ($trips as $t) $busy[$t['driver_id']] = true;
         $withoutVehicle = [];
-        foreach ($activeDrivers as $d) { if (!isset($busy[$d['id']])) $withoutVehicle[] = $d; }
+        $linkedOnly = 0;
+        foreach ($activeDrivers as $d) {
+            if (isset($busy[$d['id']])) continue;
+            if (!empty($d['assigned_vehicle_id'])) {
+                // Motorista vinculado a um veículo sem rota ativa: está com o carro parado.
+                $ls = $locs[$d['assigned_vehicle_id']] ?? [];
+                $last = $ls[0] ?? null;
+                $stopped[] = [
+                    'driver_id'       => $d['id'],
+                    'driver_name'     => $d['name'],
+                    'vehicle_id'      => $d['assigned_vehicle_id'],
+                    'plate'           => $d['assigned_plate'],
+                    'brand'           => $d['assigned_brand'],
+                    'model'           => $d['assigned_model'],
+                    'route_title'     => null,
+                    'started_at'      => null,
+                    'lat'             => $last['lat'] ?? null,
+                    'lng'             => $last['lng'] ?? null,
+                    'speed'           => $last['speed'] !== null ? (float)$last['speed'] : null,
+                    'last_location_at'=> $last['recorded_at'] ?? null,
+                    'has_signal'      => $last ? ((time() - strtotime((string)$last['recorded_at'])) <= 300) : false,
+                    'linked_only'     => true,
+                ];
+                $linkedOnly++;
+            } else {
+                $withoutVehicle[] = $d;
+            }
+        }
 
         $vehiclesWithoutDriver = $pdo->query(
-            "SELECT id, plate, brand, model, year, current_odometer FROM vehicles WHERE status = 'AVAILABLE' ORDER BY plate"
+            "SELECT v.id, v.plate, v.brand, v.model, v.year, v.current_odometer
+               FROM vehicles v
+              WHERE v.status = 'AVAILABLE'
+                AND NOT EXISTS (SELECT 1 FROM users u WHERE u.assigned_vehicle_id = v.id)
+              ORDER BY v.plate"
         )->fetchAll();
 
         echo json_encode([
             'generated_at' => date('Y-m-d H:i:s'),
             'counts' => [
-                'with_vehicle'            => count($trips),
+                'with_vehicle'            => count($trips) + $linkedOnly,
                 'moving'                  => count($moving),
                 'stopped_with_vehicle'    => count($stopped),
                 'without_vehicle'         => count($withoutVehicle),

@@ -59,7 +59,7 @@ if ($isMultipart) {
 if ($method === 'GET' && $path === '/health') {
     $db = false;
     try { Database::pdo()->query('SELECT 1'); $db = true; } catch (Throwable $e) {}
-    echo json_encode(['ok' => true, 'db' => $db, 'version' => '2.2.6']);
+    echo json_encode(['ok' => true, 'db' => $db, 'version' => '2.2.7']);
     exit;
 }
 if ($method === 'POST' && $path === '/auth/register')      { AuthController::register($body); exit; }
@@ -106,6 +106,7 @@ if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'vehicles'   && $seg
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'drivers'    && $seg[2] === 'approve')     { DriverController::approve($seg[1]); exit; }
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'drivers'    && $seg[2] === 'reject')      { DriverController::reject($seg[1]); exit; }
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'drivers'    && $seg[2] === 'status')      { DriverController::updateStatus($seg[1], $body); exit; }
+if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'drivers'    && $seg[2] === 'vehicle')     { DriverController::updateVehicle($seg[1], $body); exit; }
 if ($method === 'GET'   && count($seg) === 3 && $seg[0] === 'drivers'    && $seg[2] === 'status-history') { DriverController::statusHistory($seg[1]); exit; }
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'occurrences' && $seg[2] === 'resolve')    { OccurrenceController::resolve($seg[1]); exit; }
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'fines'      && $seg[2] === 'acknowledge') { FineController::acknowledge($seg[1]); exit; }

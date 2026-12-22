@@ -1,14 +1,14 @@
 <?php
 class DriverController {
-    public const ACTIVITY_STATUSES = ['ATIVO', 'EM_ATIVIDADE', 'FOLGA', 'FERIAS_AFASTAMENTO', 'IMPEDIDO', 'SUSPENSO'];
-    public const ALLOWED_TO_DRIVE  = ['ATIVO', 'EM_ATIVIDADE'];
+    /** Status da conta do motorista (administrativo). */
+    public const ACTIVITY_STATUSES = ['ATIVO', 'IMPEDIDO', 'SUSPENSO', 'FERIAS_AFASTAMENTO', 'FOLGA'];
+    public const ALLOWED_TO_DRIVE  = ['ATIVO'];
     public const ACTIVITY_LABELS   = [
-        'ATIVO'               => 'Ativo',
-        'EM_ATIVIDADE'        => 'Em atividade',
-        'FOLGA'               => 'Folga',
-        'FERIAS_AFASTAMENTO'  => 'Férias / afastamento',
-        'IMPEDIDO'            => 'Impedido',
-        'SUSPENSO'            => 'Suspenso',
+        'ATIVO'              => 'Ativo',
+        'IMPEDIDO'           => 'Impedido',
+        'SUSPENSO'           => 'Suspenso',
+        'FERIAS_AFASTAMENTO' => 'Férias / afastamento',
+        'FOLGA'              => 'Folga',
     ];
 
     public static function activityLabel(?string $status): string {
@@ -20,61 +20,113 @@ class DriverController {
         return in_array($status ?: 'ATIVO', self::ALLOWED_TO_DRIVE, true);
     }
 
+    /** @return array{key: string, label: string} */
+    public static function activityState(?string $status, bool $hasActiveTrip): array {
+        $status = $status ?: 'ATIVO';
+        if ($status !== 'ATIVO') {
+            return ['key' => 'BLOQUEADO', 'label' => 'Bloqueado (' . self::activityLabel($status) . ')'];
+        }
+        if ($hasActiveTrip) return ['key' => 'EM_ATIVIDADE', 'label' => 'Em Atividade'];
+        return ['key' => 'LIVRE', 'label' => 'Livre'];
+    }
+
+    private static function normalizeDateTime(mixed $value): array {
+        if ($value === null || $value === '') return ['ok' => true, 'value' => null];
+        if (!is_string($value)) return ['ok' => false, 'value' => null];
+        $v = trim($value);
+        if ($v === '') return ['ok' => true, 'value' => null];
+        if (!preg_match('/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2})?$/', $v, $m)) return ['ok' => false, 'value' => null];
+        if (!Validate::dateYmd($m[1]) || !Validate::timeHm($m[2])) return ['ok' => false, 'value' => null];
+        return ['ok' => true, 'value' => $m[1] . ' ' . $m[2] . ':00'];
+    }
+
+    private static function formatDt(?string $value): ?string {
+        if ($value === null || $value === '') return null;
+        return substr(str_replace('T', ' ', $value), 0, 16);
+    }
+
     public static function list(): void {
         Auth::requireRole('ADMIN');
         $pdo = Database::pdo();
         $rows = $pdo->query(
             "SELECT u.id, u.name, u.email, u.phone, u.license_number, u.license_expiry, u.status, u.activity_status, u.created_at,
+                    u.assigned_vehicle_id, u.assigned_at,
+                    av.plate AS assigned_plate, av.brand AS assigned_brand, av.model AS assigned_model,
+                    (SELECT COUNT(*) FROM trips t WHERE t.driver_id = u.id AND t.status = 'ACTIVE') AS has_active_trip,
                     (SELECT COUNT(*) FROM fines f WHERE f.driver_id = u.id AND f.acknowledged_at IS NULL) AS pending_fines,
                     (SELECT h.reason FROM driver_status_history h WHERE h.driver_id = u.id ORDER BY h.created_at DESC, h.id DESC LIMIT 1) AS status_reason,
-                    (SELECT h.start_date FROM driver_status_history h WHERE h.driver_id = u.id ORDER BY h.created_at DESC, h.id DESC LIMIT 1) AS status_start_date,
-                    (SELECT h.end_date FROM driver_status_history h WHERE h.driver_id = u.id ORDER BY h.created_at DESC, h.id DESC LIMIT 1) AS status_end_date,
+                    (SELECT DATE_FORMAT(h.start_date, '%Y-%m-%d %H:%i') FROM driver_status_history h WHERE h.driver_id = u.id ORDER BY h.created_at DESC, h.id DESC LIMIT 1) AS status_start_date,
+                    (SELECT DATE_FORMAT(h.end_date, '%Y-%m-%d %H:%i') FROM driver_status_history h WHERE h.driver_id = u.id ORDER BY h.created_at DESC, h.id DESC LIMIT 1) AS status_end_date,
                     (SELECT h.created_at FROM driver_status_history h WHERE h.driver_id = u.id ORDER BY h.created_at DESC, h.id DESC LIMIT 1) AS status_updated_at
                FROM users u
+               LEFT JOIN vehicles av ON av.id = u.assigned_vehicle_id
               WHERE u.role = 'DRIVER'
               ORDER BY FIELD(u.status,'PENDING','ACTIVE','INACTIVE'), u.created_at DESC"
         )->fetchAll();
+        foreach ($rows as &$row) {
+            $row['activity_label'] = self::activityLabel($row['activity_status'] ?? 'ATIVO');
+            $state = self::activityState($row['activity_status'] ?? 'ATIVO', ((int)($row['has_active_trip'] ?? 0)) > 0);
+            $row['activity_state_key'] = $state['key'];
+            $row['activity_state'] = $state['label'];
+        }
+        unset($row);
         echo json_encode(['drivers' => $rows]);
     }
 
     public static function statusHistory(string $id): void {
         Auth::requireRole('ADMIN');
         $pdo = Database::pdo();
-        $st = $pdo->prepare("SELECT id, name, email, status, activity_status FROM users WHERE id = ? AND role = 'DRIVER'");
+        $st = $pdo->prepare(
+            "SELECT u.id, u.name, u.email, u.status, u.activity_status,
+                    (SELECT COUNT(*) FROM trips t WHERE t.driver_id = u.id AND t.status = 'ACTIVE') AS has_active_trip
+               FROM users u WHERE u.id = ? AND u.role = 'DRIVER'"
+        );
         $st->execute([$id]);
         $driver = $st->fetch();
         if (!$driver) { http_response_code(404); echo json_encode(['error' => 'Motorista não encontrado']); return; }
+        $driver['activity_label'] = self::activityLabel($driver['activity_status'] ?? 'ATIVO');
+        $state = self::activityState($driver['activity_status'] ?? 'ATIVO', ((int)($driver['has_active_trip'] ?? 0)) > 0);
+        $driver['activity_state_key'] = $state['key'];
+        $driver['activity_state'] = $state['label'];
+
         $hs = $pdo->prepare(
-            "SELECT h.id, h.previous_status, h.new_status, h.reason, h.start_date, h.end_date, h.notes, h.created_at,
-                    u.name AS changed_by_name
+            "SELECT h.id, h.previous_status, h.new_status, h.reason,
+                    DATE_FORMAT(h.start_date, '%Y-%m-%d %H:%i') AS start_date,
+                    DATE_FORMAT(h.end_date, '%Y-%m-%d %H:%i') AS end_date,
+                    h.notes, h.created_at, u.name AS changed_by_name
                FROM driver_status_history h
                JOIN users u ON u.id = h.changed_by_id
               WHERE h.driver_id = ?
               ORDER BY h.created_at DESC, h.id DESC LIMIT 50"
         );
         $hs->execute([$id]);
-        $driver['activity_label'] = self::activityLabel($driver['activity_status'] ?? 'ATIVO');
-        echo json_encode(['driver' => $driver, 'history' => $hs->fetchAll()]);
+        $history = $hs->fetchAll();
+        foreach ($history as &$h) {
+            $h['new_status_label'] = self::activityLabel($h['new_status']);
+            $h['previous_status_label'] = $h['previous_status'] !== null ? self::activityLabel($h['previous_status']) : null;
+        }
+        unset($h);
+        echo json_encode(['driver' => $driver, 'history' => $history]);
     }
 
     public static function updateStatus(string $id, array $b): void {
         $u = Auth::requireRole('ADMIN');
         $newStatus = strtoupper(trim((string)($b['activity_status'] ?? '')));
         if (!in_array($newStatus, self::ACTIVITY_STATUSES, true)) {
-            http_response_code(422); echo json_encode(['error' => 'Status de atividade inválido']); return;
+            http_response_code(422); echo json_encode(['error' => 'Status da conta inválido']); return;
         }
         $reason = trim((string)($b['reason'] ?? ''));
         if (!Validate::text($reason, 3, 500)) {
             http_response_code(422); echo json_encode(['error' => 'Informe o motivo/embasamento (3 a 500 caracteres)']); return;
         }
-        $startDate = isset($b['start_date']) && $b['start_date'] !== '' && $b['start_date'] !== null ? (string)$b['start_date'] : date('Y-m-d');
-        if (!Validate::dateYmd($startDate)) {
-            http_response_code(422); echo json_encode(['error' => 'Data de início inválida']); return;
-        }
-        $endDate = isset($b['end_date']) && $b['end_date'] !== '' && $b['end_date'] !== null ? (string)$b['end_date'] : null;
-        if ($endDate !== null) {
-            if (!Validate::dateYmd($endDate)) { http_response_code(422); echo json_encode(['error' => 'Data de término inválida']); return; }
-            if ($endDate < $startDate) { http_response_code(422); echo json_encode(['error' => 'A data de término não pode ser anterior à data de início']); return; }
+        $start = self::normalizeDateTime($b['start_date'] ?? null);
+        if (!$start['ok']) { http_response_code(422); echo json_encode(['error' => 'Data/hora de início inválida']); return; }
+        $startDate = $start['value'] ?? (date('Y-m-d H:i') . ':00');
+        $end = self::normalizeDateTime($b['end_date'] ?? null);
+        if (!$end['ok']) { http_response_code(422); echo json_encode(['error' => 'Data/hora de retorno/término inválida']); return; }
+        $endDate = $end['value'];
+        if ($endDate !== null && $endDate < $startDate) {
+            http_response_code(422); echo json_encode(['error' => 'Retorno / término não pode ser anterior à data/hora de início']); return;
         }
         $notes = isset($b['notes']) && trim((string)$b['notes']) !== '' ? trim((string)$b['notes']) : null;
         if ($notes !== null && !Validate::text($notes, 1, 1000)) {
@@ -99,11 +151,65 @@ class DriverController {
 
             echo json_encode([
                 'id' => $id, 'activity_status' => $newStatus, 'activity_label' => self::activityLabel($newStatus),
-                'previous_status' => $previous, 'start_date' => $startDate, 'end_date' => $endDate, 'reason' => $reason,
+                'previous_status' => $previous,
+                'start_date' => self::formatDt($startDate), 'end_date' => self::formatDt($endDate), 'reason' => $reason,
             ]);
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             http_response_code(500); echo json_encode(['error' => 'Falha ao atualizar status do motorista']);
+        }
+    }
+
+    /** Vincula (ou altera/remove) o veículo do motorista sem necessidade de rota. */
+    public static function updateVehicle(string $id, array $b): void {
+        Auth::requireRole('ADMIN');
+        $vehicleId = isset($b['vehicle_id']) && $b['vehicle_id'] !== '' && $b['vehicle_id'] !== null ? trim((string)$b['vehicle_id']) : null;
+        $pdo = Database::pdo();
+        try {
+            $pdo->beginTransaction();
+            $st = $pdo->prepare("SELECT id, name, activity_status, assigned_vehicle_id FROM users WHERE id = ? AND role = 'DRIVER' FOR UPDATE");
+            $st->execute([$id]);
+            $driver = $st->fetch();
+            if (!$driver) { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Motorista não encontrado']); return; }
+
+            $active = $pdo->prepare("SELECT 1 FROM trips WHERE driver_id = ? AND status = 'ACTIVE'");
+            $active->execute([$id]);
+            if ($active->fetch()) {
+                $pdo->rollBack(); http_response_code(409);
+                echo json_encode(['error' => 'Finalize a viagem ativa antes de alterar o veículo vinculado']); return;
+            }
+
+            $plate = null;
+            if ($vehicleId !== null) {
+                $vst = $pdo->prepare('SELECT id, plate, status FROM vehicles WHERE id = ? FOR UPDATE');
+                $vst->execute([$vehicleId]);
+                $veh = $vst->fetch();
+                if (!$veh) { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Veículo não encontrado']); return; }
+
+                $linked = $pdo->prepare('SELECT name FROM users WHERE assigned_vehicle_id = ? AND id <> ? LIMIT 1');
+                $linked->execute([$vehicleId, $id]);
+                $other = $linked->fetch();
+                if ($other) {
+                    $pdo->rollBack(); http_response_code(409);
+                    echo json_encode(['error' => 'Veículo já está vinculado ao motorista ' . $other['name']]); return;
+                }
+                if ($vehicleId !== $driver['assigned_vehicle_id'] && $veh['status'] !== 'AVAILABLE') {
+                    $pdo->rollBack(); http_response_code(409);
+                    echo json_encode(['error' => 'Somente veículos disponíveis podem ser vinculados']); return;
+                }
+                $plate = $veh['plate'];
+            }
+
+            if ($vehicleId === null) {
+                $pdo->prepare('UPDATE users SET assigned_vehicle_id = NULL, assigned_at = NULL WHERE id = ?')->execute([$id]);
+            } else {
+                $pdo->prepare('UPDATE users SET assigned_vehicle_id = ?, assigned_at = NOW() WHERE id = ?')->execute([$vehicleId, $id]);
+            }
+            $pdo->commit();
+            echo json_encode(['id' => $id, 'assigned_vehicle_id' => $vehicleId, 'plate' => $plate]);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            http_response_code(500); echo json_encode(['error' => 'Falha ao atualizar o veículo do motorista']);
         }
     }
 

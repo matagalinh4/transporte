@@ -508,6 +508,18 @@ video.occ-media { object-fit: contain; background: #000; }
 .badge.IMPEDIDO { background: #ffedd5; color: #9a3412; }
 html.dark .badge.IMPEDIDO { background: #4a2c15; color: #fdba74; }
 .badge.SUSPENSO { background: var(--maint-bg); color: var(--maint-fg); }
+.badge.LIVRE { background: var(--ok-bg); color: var(--ok-fg); }
+.badge.EM_ATIVIDADE { background: var(--route-bg); color: var(--route-fg); }
+.badge.BLOQUEADO { background: var(--rev-bg); color: var(--rev-fg); }
+.btn-highlight {
+  background: linear-gradient(135deg, #0fa6a8, #0a7d86);
+  box-shadow: 0 8px 20px -8px rgba(12, 138, 146, .75), inset 0 1px rgba(255, 255, 255, .2);
+  font-weight: 750;
+}
+.btn-highlight:hover { background: linear-gradient(135deg, #0c9497, #086d75); }
+html.dark .btn-highlight { color: var(--accent-contrast); }
+.status-state-line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.status-state-line .badge { font-size: 11px; }
 
 .status-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .status-meta { font-size: 11.5px; color: var(--muted); line-height: 1.35; max-width: 230px; }

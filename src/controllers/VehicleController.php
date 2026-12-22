@@ -16,7 +16,9 @@ class VehicleController {
                       WHERE vl.vehicle_id = v.id ORDER BY vl.recorded_at DESC, vl.id DESC LIMIT 1) AS last_location_at,
                     (SELECT r.title FROM routes r
                       WHERE r.vehicle_id = v.id AND r.status = 'IN_PROGRESS'
-                      ORDER BY r.started_at DESC LIMIT 1) AS current_route
+                      ORDER BY r.started_at DESC LIMIT 1) AS current_route,
+                    (SELECT u.name FROM users u
+                      WHERE u.assigned_vehicle_id = v.id LIMIT 1) AS assigned_driver_name
                FROM vehicles v
               ORDER BY FIELD(v.status,'MAINTENANCE','AWAITING_REVISION','IN_ROUTE','AVAILABLE','INACTIVE'), v.plate"
         )->fetchAll();
@@ -41,17 +43,22 @@ class VehicleController {
     }
 
     public static function available(): void {
-        Auth::requireRole('DRIVER');
+        $u = Auth::requireRole('DRIVER');
         $pdo = Database::pdo();
-        $rows = $pdo->query(
+        $st = $pdo->prepare(
             "SELECT v.id, v.plate, v.brand, v.model, v.year, v.current_odometer,
                     v.last_revision_odometer, v.revision_threshold_km,
                     (SELECT u.name FROM trips t JOIN users u ON u.id = t.driver_id
                       WHERE t.vehicle_id = v.id ORDER BY t.started_at DESC LIMIT 1) AS last_driver,
                     (SELECT t.started_at FROM trips t
                       WHERE t.vehicle_id = v.id ORDER BY t.started_at DESC LIMIT 1) AS last_driver_at
-               FROM vehicles v WHERE v.status = 'AVAILABLE' ORDER BY v.plate"
-        )->fetchAll();
+               FROM vehicles v
+              WHERE v.status = 'AVAILABLE'
+                AND NOT EXISTS (SELECT 1 FROM users x WHERE x.assigned_vehicle_id = v.id AND x.id <> ?)
+              ORDER BY (v.id = COALESCE((SELECT u2.assigned_vehicle_id FROM users u2 WHERE u2.id = ?), '')) DESC, v.plate"
+        );
+        $st->execute([$u['sub'], $u['sub']]);
+        $rows = $st->fetchAll();
 
         $rev = [];
         try {

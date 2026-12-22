@@ -41,6 +41,12 @@ class TripController {
             $pdo->prepare('INSERT INTO trips (id,vehicle_id,driver_id,start_odometer) VALUES (?,?,?,?)')
                 ->execute([$tripId, $b['vehicleId'], $u['sub'], $v['current_odometer']]);
 
+            // O veículo utilizado passa a ser o veículo vinculado ao motorista (sem precisar de rota).
+            $pdo->prepare('UPDATE users SET assigned_vehicle_id = NULL, assigned_at = NULL WHERE assigned_vehicle_id = ? AND id <> ?')
+                ->execute([$b['vehicleId'], $u['sub']]);
+            $pdo->prepare('UPDATE users SET assigned_vehicle_id = ?, assigned_at = NOW() WHERE id = ?')
+                ->execute([$b['vehicleId'], $u['sub']]);
+
             // Vincula automaticamente a rota determinada pelo administrativo (a mais antiga pendente).
             $rt = $pdo->prepare("SELECT id FROM routes WHERE driver_id = ? AND status = 'ASSIGNED' ORDER BY created_at ASC, id ASC LIMIT 1 FOR UPDATE");
             $rt->execute([$u['sub']]);

@@ -11,16 +11,15 @@
   const STATUS = { AVAILABLE: 'Disponível', IN_ROUTE: 'Em rota', MAINTENANCE: 'Em manutenção', AWAITING_REVISION: 'Aguardando revisão', INACTIVE: 'Inativo' };
   const DSTATUS = { PENDING: 'Pendente', ACTIVE: 'Ativo', INACTIVE: 'Inativo' };
   const ACTIVITY_LABELS = {
-    ATIVO: 'Ativo', EM_ATIVIDADE: 'Em atividade', FOLGA: 'Folga',
-    FERIAS_AFASTAMENTO: 'Férias / afastamento', IMPEDIDO: 'Impedido', SUSPENSO: 'Suspenso'
+    ATIVO: 'Ativo', IMPEDIDO: 'Impedido', SUSPENSO: 'Suspenso',
+    FERIAS_AFASTAMENTO: 'Férias / afastamento', FOLGA: 'Folga'
   };
   const ACTIVITY_HELP = {
-    ATIVO: 'Disponível para receber rotas e iniciar viagens normalmente.',
-    EM_ATIVIDADE: 'Motorista em serviço/rota no momento. Continua habilitado a dirigir.',
-    FOLGA: 'Folga programada. Informe o período e o motivo; o motorista não poderá iniciar viagens enquanto estiver neste status.',
-    FERIAS_AFASTAMENTO: 'Férias ou afastamento temporário (ex.: atestado médico, licença). Informe o motivo/embasamento e a previsão de retorno.',
-    IMPEDIDO: 'Impedimento temporário (ex.: CNH vencida, documento irregular, restrição de saúde). Informe o motivo e o prazo.',
-    SUSPENSO: 'Suspensão disciplinar/administrativa. Informe o motivo, o processo e a previsão de retorno.'
+    ATIVO: 'Conta ativa: o motorista fica Livre para receber rotas e iniciar viagens (ou Em Atividade quando estiver em viagem).',
+    IMPEDIDO: 'Conta impedida temporariamente (ex.: CNH vencida, documento irregular, restrição de saúde). Status de atividade: Bloqueado (Impedido). Informe motivo e prazo.',
+    SUSPENSO: 'Conta suspensa (disciplinar/administrativa). Status de atividade: Bloqueado (Suspenso). Informe motivo, processo e prazo.',
+    FERIAS_AFASTAMENTO: 'Férias ou afastamento temporário (atestado, licença). Status de atividade: Bloqueado (Férias/afastamento). Informe motivo e retorno/término.',
+    FOLGA: 'Folga programada. Status de atividade: Bloqueado (Folga). Informe motivo e período.'
   };
   const CSTATUS = { SUBMITTED: 'A validar', APPROVED: 'Aprovado', REJECTED: 'Reprovado' };
   const VST = { AVAILABLE: 'Disponível', IN_ROUTE: 'Em rota', MAINTENANCE: 'Manutenção', AWAITING_REVISION: 'Aguard. revisão', INACTIVE: 'Inativo' };
@@ -69,6 +68,7 @@
     overview: null,
     fineDriverId: null,
     statusDrivers: [], statusDriverId: null,
+    activityDrivers: [], activityVehicles: [], activityDriverId: null,
     reportsInited: false, activeReport: 'summary', entityCache: {},
     pollTimer: null, refreshing: false
   };
@@ -150,7 +150,7 @@
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     F.stopRefreshLoop();
     F.clearSession();
-    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal') ].forEach((m) => F.closeOverlay(m));
+    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal'), $('activityModal') ].forEach((m) => F.closeOverlay(m));
     state.user = null; state.role = ''; state.vehicles = []; state.fleetLoaded = false;
     state.queue = []; state.queueLoaded = false; state.drivers = []; state.driversLoaded = false;
     state.routes = []; state.routesLoaded = false; state.occurrences = []; state.occurrencesLoaded = false; state.overview = null;
@@ -167,7 +167,7 @@
     const inApp = !$('appView').classList.contains('hidden');
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     state.user = null; state.role = '';
-    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal') ].forEach((m) => F.closeOverlay(m));
+    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal'), $('activityModal') ].forEach((m) => F.closeOverlay(m));
     closeSidebar();
     $('appView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
@@ -554,7 +554,22 @@
     $('umSave').textContent = m === 'edit' ? 'Salvar alterações' : 'Cadastrar';
     hideAlert($('umMsg'));
     clearUserForm();
+    updateUmToggleActive();
     if (m === 'edit') loadUserOptions();
+  }
+  function updateUmToggleActive() {
+    const btn = $('umToggleActive');
+    if (!btn) return;
+    const u = (state.userMode === 'edit' && state.editUserId) ? state.userCache[state.editUserId] : null;
+    if (!u || state.userRole !== 'DRIVER' || (u.status !== 'ACTIVE' && u.status !== 'INACTIVE')) {
+      btn.classList.add('hidden');
+      btn.dataset.next = '';
+      return;
+    }
+    const deactivating = u.status === 'ACTIVE';
+    btn.dataset.next = deactivating ? 'deactivate' : 'activate';
+    btn.textContent = deactivating ? 'Desativar motorista' : 'Reativar motorista';
+    btn.className = 'btn ' + (deactivating ? 'btn-danger-soft' : 'btn-secondary');
   }
   async function loadUserOptions() {
     const r = await api('/users?role=' + state.userRole);
@@ -568,13 +583,14 @@
   }
   function onPickUser() {
     state.editUserId = $('umPick').value || null;
-    if (!state.editUserId) { clearUserForm(); return; }
+    if (!state.editUserId) { clearUserForm(); updateUmToggleActive(); return; }
     const u = state.userCache[state.editUserId];
-    if (!u) return;
+    if (!u) { updateUmToggleActive(); return; }
     $('umName').value = u.name || ''; $('umEmail').value = u.email || '';
     $('umPhone').value = u.phone || ''; $('umLicense').value = u.license_number || '';
     $('umLicenseExpiry').value = u.license_expiry || '';
     $('umPass').value = '';
+    updateUmToggleActive();
   }
   async function saveUser(e) {
     if (e) e.preventDefault();
@@ -643,13 +659,13 @@
     }
     const rows = ds.map((d) => {
       const statusAction = '<button class="btn btn-secondary btn-sm" type="button" data-driver-action="status" data-id="' + esc(d.id) + '">' + icon('user-check', 'i-sm') + ' Status</button>';
-      let actions = statusAction;
+      const activityAction = '<button class="btn btn-secondary btn-sm" type="button" data-driver-action="activity" data-id="' + esc(d.id) + '">' + icon('car', 'i-sm') + ' Atividade</button>';
+      let actions = statusAction + activityAction;
       if (d.status === 'PENDING') {
         actions += '<button class="btn btn-success btn-sm" type="button" data-driver-action="approve" data-id="' + esc(d.id) + '">' + icon('user-check', 'i-sm') + ' Aprovar</button>' +
           '<button class="btn btn-danger-soft btn-sm" type="button" data-driver-action="reject" data-id="' + esc(d.id) + '">' + icon('x', 'i-sm') + ' Rejeitar</button>';
       } else if (d.status === 'ACTIVE') {
-        actions += '<button class="btn btn-secondary btn-sm" type="button" data-driver-action="fines" data-id="' + esc(d.id) + '">' + icon('alert-triangle', 'i-sm') + ' Multa</button>' +
-          '<button class="btn btn-danger-soft btn-sm" type="button" data-driver-action="reject" data-id="' + esc(d.id) + '">' + icon('power', 'i-sm') + ' Desativar</button>';
+        actions += '<button class="btn btn-secondary btn-sm" type="button" data-driver-action="fines" data-id="' + esc(d.id) + '">' + icon('alert-triangle', 'i-sm') + ' Multa</button>';
       } else {
         actions += '<button class="btn btn-secondary btn-sm" type="button" data-driver-action="approve" data-id="' + esc(d.id) + '">' + icon('rotate-ccw', 'i-sm') + ' Reativar</button>';
       }
@@ -658,25 +674,28 @@
       const cnhLine = cnh
         ? '<span class="cnh-line' + (cnh.status === 'expired' ? ' danger' : (cnh.status === 'soon' ? ' warn' : '')) + '">' + esc(cnh.label) + '</span>'
         : '<span class="cnh-line">Validade da CNH não informada</span>';
-      const act = d.activity_status || 'ATIVO';
-      const actLabel = ACTIVITY_LABELS[act] || act;
+      const stateKey = d.activity_state_key || 'LIVRE';
+      const stateLabel = d.activity_state || 'Livre';
       const actMetaParts = [];
       if (d.status_reason) {
         actMetaParts.push(esc(d.status_reason));
-        if (d.status_end_date) actMetaParts.push('até ' + esc(F.fmtDate(d.status_end_date)));
-        else if (d.status_start_date) actMetaParts.push('desde ' + esc(F.fmtDate(d.status_start_date)));
+        if (d.status_end_date) actMetaParts.push('retorno ' + esc(F.fmtDateTime(d.status_end_date)));
+        else if (d.status_start_date) actMetaParts.push('desde ' + esc(F.fmtDateTime(d.status_start_date)));
       }
       const actMeta = actMetaParts.length ? '<span class="status-meta">' + actMetaParts.join(' · ') + '</span>' : '';
+      const linkedLine = d.assigned_plate
+        ? '<span class="cnh-line">Veículo vinculado: <b>' + esc(d.assigned_plate) + '</b></span>'
+        : '';
       return '<tr>' +
-        '<td><div class="td-user"><span class="avatar">' + esc(F.initials(d.name)) + '</span><div><strong>' + esc(d.name) + (pending ? ' <span class="pill bad" style="vertical-align:middle">' + pending + ' multa' + (pending > 1 ? 's' : '') + ' pendente' + (pending > 1 ? 's' : '') + '</span>' : '') + '</strong><span>' + esc(d.email) + '</span></div></div></td>' +
+        '<td><div class="td-user"><span class="avatar">' + esc(F.initials(d.name)) + '</span><div><strong>' + esc(d.name) + (pending ? ' <span class="pill bad" style="vertical-align:middle">' + pending + ' multa' + (pending > 1 ? 's' : '') + ' pendente' + (pending > 1 ? 's' : '') + '</span>' : '') + '</strong><span>' + esc(d.email) + '</span>' + linkedLine + '</div></div></td>' +
         '<td>' + esc(d.phone || '—') + '</td>' +
         '<td>' + esc(d.license_number || '—') + cnhLine + '</td>' +
         '<td><span class="badge ' + esc(d.status) + '">' + esc(DSTATUS[d.status] || d.status) + '</span></td>' +
-        '<td><div class="status-cell"><span class="badge ' + esc(act) + '">' + esc(actLabel) + '</span>' + actMeta + '</div></td>' +
+        '<td><div class="status-cell"><span class="badge ' + esc(stateKey) + '">' + esc(stateLabel) + '</span>' + actMeta + '</div></td>' +
         '<td><div class="td-actions">' + actions + '</div></td>' +
       '</tr>';
     }).join('');
-    $('drivers').innerHTML = '<div class="table-wrap"><table class="data"><thead><tr><th>Motorista</th><th>Telefone</th><th>CNH</th><th>Status da conta</th><th>Status de atividade</th><th>Ações</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    $('drivers').innerHTML = '<div class="table-wrap"><table class="data"><thead><tr><th>Motorista</th><th>Telefone</th><th>CNH</th><th>Acesso</th><th>Status de atividade</th><th>Ações</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
   async function onDriverAction(action, id) {
@@ -684,6 +703,7 @@
     if (!d) return;
     if (action === 'fines') { openFineModal(d); return; }
     if (action === 'status') { openStatusModal(d); return; }
+    if (action === 'activity') { openActivityModal(d); return; }
     if (action === 'approve') {
       const r = await api('/drivers/' + id + '/approve', { method: 'PATCH' });
       if (r.status === 401) return;
@@ -978,8 +998,12 @@
 
     const moving = listHtml(d.moving, (it) =>
       '<li><strong>' + esc(it.driver_name) + '</strong><span>· ' + esc(it.plate) + (it.route_title ? ' · ' + esc(it.route_title) : '') + (it.speed != null ? ' · ' + Math.round(it.speed) + ' km/h' : '') + '</span></li>');
-    const stopped = listHtml(d.stopped_with_vehicle, (it) =>
-      '<li><strong>' + esc(it.driver_name) + '</strong><span>· ' + esc(it.plate) + (it.has_signal ? '' : ' · sem sinal') + (it.last_location_at ? ' · ' + esc(F.fmtTime(it.last_location_at)) : '') + '</span></li>');
+    const stopped = listHtml(d.stopped_with_vehicle, (it) => {
+      let extra;
+      if (it.linked_only) extra = ' · vinculado (sem rota)';
+      else extra = (it.has_signal ? '' : ' · sem sinal') + (it.last_location_at ? ' · ' + esc(F.fmtTime(it.last_location_at)) : '');
+      return '<li><strong>' + esc(it.driver_name) + '</strong><span>· ' + esc(it.plate) + extra + '</span></li>';
+    });
     const without = listHtml(d.without_vehicle, (it) => {
       let extra = '';
       const act = it.activity_status || 'ATIVO';
@@ -1191,10 +1215,14 @@
     if (!d) { box.classList.add('hidden'); box.innerHTML = ''; return; }
     const act = d.activity_status || 'ATIVO';
     const label = ACTIVITY_LABELS[act] || act;
+    const stateKey = d.activity_state_key || 'LIVRE';
+    const stateLabel = d.activity_state || 'Livre';
     let meta = '';
-    if (d.status_reason) meta = ' · ' + esc(d.status_reason) + (d.status_end_date ? ' (até ' + esc(F.fmtDate(d.status_end_date)) + ')' : '');
+    if (d.status_reason) meta = ' · ' + esc(d.status_reason) + (d.status_end_date ? ' (retorno ' + esc(F.fmtDateTime(d.status_end_date)) + ')' : '');
     box.classList.remove('hidden');
-    box.innerHTML = '<span>Status atual:</span><span class="badge ' + esc(act) + '">' + esc(label) + '</span>' + (meta ? '<span>' + meta + '</span>' : '');
+    box.innerHTML = '<span>Status da conta:</span><span class="badge ' + esc(act) + '">' + esc(label) + '</span>' +
+      '<span>· Status de atividade:</span><span class="badge ' + esc(stateKey) + '">' + esc(stateLabel) + '</span>' +
+      (meta ? '<span>' + meta + '</span>' : '');
   }
   async function loadStatusHistory() {
     const id = $('stDriver').value;
@@ -1207,12 +1235,13 @@
     wrap.classList.remove('hidden');
     if (!hist.length) { box.innerHTML = '<div class="sh-empty">Nenhum registro de status ainda.</div>'; return; }
     box.innerHTML = hist.slice(0, 8).map((h) => {
-      const newLbl = ACTIVITY_LABELS[h.new_status] || h.new_status;
+      const newLbl = h.new_status_label || ACTIVITY_LABELS[h.new_status] || h.new_status;
       const period = [];
-      if (h.start_date) period.push('Início: ' + F.fmtDate(h.start_date));
-      if (h.end_date) period.push('Término: ' + F.fmtDate(h.end_date));
+      if (h.start_date) period.push('Início: ' + F.fmtDateTime(h.start_date));
+      if (h.end_date) period.push('Retorno / término: ' + F.fmtDateTime(h.end_date));
+      const prevLbl = h.previous_status_label || ACTIVITY_LABELS[h.previous_status] || h.previous_status;
       const prev = (h.previous_status && h.previous_status !== h.new_status)
-        ? '<span class="muted" style="font-size:11px">← ' + esc(ACTIVITY_LABELS[h.previous_status] || h.previous_status) + '</span>' : '';
+        ? '<span class="muted" style="font-size:11px">← ' + esc(prevLbl) + '</span>' : '';
       const extraParts = [];
       if (period.length) extraParts.push(period.join(' · '));
       if (h.notes) extraParts.push('Obs.: ' + h.notes);
@@ -1238,7 +1267,9 @@
     $('stCurrent').classList.add('hidden'); $('stCurrent').innerHTML = '';
     $('stStatus').value = '';
     $('stReason').value = ''; $('stNotes').value = '';
-    $('stStart').value = ymdLocal(new Date()); $('stEnd').value = '';
+    const now = new Date();
+    $('stStart').value = ymdLocal(now) + 'T' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    $('stEnd').value = '';
     updateStatusHelp();
     $('stHistoryWrap').classList.add('hidden'); $('stHistory').innerHTML = '';
     F.openOverlay($('statusModal'));
@@ -1263,12 +1294,12 @@
     const driverId = $('stDriver').value;
     if (!driverId) { showAlert(msg, 'Selecione o motorista.'); return; }
     const statusVal = $('stStatus').value;
-    if (!statusVal) { showAlert(msg, 'Selecione o novo status de atividade.'); return; }
+    if (!statusVal) { showAlert(msg, 'Selecione o status da conta.'); return; }
     const reason = $('stReason').value.trim();
     if (reason.length < 3) { showAlert(msg, 'Informe o motivo/embasamento (mínimo 3 caracteres).'); return; }
     const startDate = $('stStart').value || null;
     const endDate = $('stEnd').value || null;
-    if (startDate && endDate && endDate < startDate) { showAlert(msg, 'A previsão de retorno/término não pode ser anterior à data de início.'); return; }
+    if (startDate && endDate && endDate < startDate) { showAlert(msg, 'Retorno / término não pode ser anterior à data/hora de início.'); return; }
     const notes = $('stNotes').value.trim();
     setLoading($('stSave'), true);
     const r = await api('/drivers/' + driverId + '/status', {
@@ -1279,9 +1310,89 @@
     if (r.status === 401) return;
     if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao salvar status.'); return; }
     closeStatusModal();
-    toast('Status do motorista atualizado para ' + (ACTIVITY_LABELS[statusVal] || statusVal) + '.', 'success');
+    toast('Status da conta atualizado para ' + (ACTIVITY_LABELS[statusVal] || statusVal) + '.', 'success');
     if (state.tab === 'drivers') loadDrivers();
     loadOverview(true);
+  }
+
+  /* ---------- modal de atividade (vínculo motorista x veículo sem rota) ---------- */
+  function closeActivityModal() { F.closeOverlay($('activityModal')); }
+  function currentActivityDriver() {
+    return state.activityDrivers.find((d) => d.id === $('atDriver').value) || null;
+  }
+  function onActivityDriverChange() {
+    const d = currentActivityDriver();
+    const box = $('atCurrent');
+    if (!d) {
+      box.classList.add('hidden'); box.innerHTML = '';
+      $('atVehicle').innerHTML = '<option value="">— selecione um motorista —</option>';
+      $('atUnlink').classList.add('hidden');
+      return;
+    }
+    const act = d.activity_status || 'ATIVO';
+    const actLabel = ACTIVITY_LABELS[act] || act;
+    const stateKey = d.activity_state_key || 'LIVRE';
+    const stateLabel = d.activity_state || 'Livre';
+    box.classList.remove('hidden');
+    box.innerHTML = '<span>Status da conta:</span><span class="badge ' + esc(act) + '">' + esc(actLabel) + '</span>' +
+      '<span>· Status de atividade:</span><span class="badge ' + esc(stateKey) + '">' + esc(stateLabel) + '</span>' +
+      (d.assigned_plate ? '<span>· Veículo vinculado: <b>' + esc(d.assigned_plate) + '</b></span>' : '<span>· Sem veículo vinculado</span>');
+
+    const curId = d.assigned_vehicle_id || '';
+    const opts = ['<option value="">— Sem veículo vinculado —</option>'];
+    state.activityVehicles.forEach((v) => {
+      const linkedToOther = v.assigned_driver_name && v.assigned_driver_name !== d.name;
+      const allowed = v.id === curId || (v.status === 'AVAILABLE' && !linkedToOther);
+      let suffix = '';
+      if (v.id === curId) suffix = ' (vinculado)';
+      else if (linkedToOther) suffix = ' — vinculado a ' + v.assigned_driver_name;
+      else if (v.status !== 'AVAILABLE') suffix = ' — ' + (STATUS[v.status] || v.status);
+      opts.push('<option value="' + esc(v.id) + '"' + (allowed ? '' : ' disabled') + '>' + esc(v.plate + ' ' + v.brand + ' ' + v.model + suffix) + '</option>');
+    });
+    $('atVehicle').innerHTML = opts.join('');
+    $('atVehicle').value = curId;
+    $('atUnlink').classList.toggle('hidden', !curId);
+  }
+  async function openActivityModal(driver) {
+    state.activityDriverId = driver ? driver.id : null;
+    hideAlert($('atMsg'));
+    $('atDriver').innerHTML = '<option value="">Carregando…</option>';
+    $('atVehicle').innerHTML = '<option value="">Carregando…</option>';
+    $('atCurrent').classList.add('hidden'); $('atCurrent').innerHTML = '';
+    $('atUnlink').classList.add('hidden');
+    F.openOverlay($('activityModal'));
+    const [dr, vr] = await Promise.all([api('/drivers'), api('/vehicles')]);
+    if (dr.status === 401) return;
+    if (!dr.ok) { showAlert($('atMsg'), dr.data.error || 'Erro ao carregar motoristas.'); return; }
+    if (!vr.ok) { showAlert($('atMsg'), vr.data.error || 'Erro ao carregar veículos.'); return; }
+    state.activityDrivers = dr.data.drivers || [];
+    state.activityVehicles = vr.data.vehicles || [];
+    if (!state.activityDrivers.length) { $('atDriver').innerHTML = '<option value="">(nenhum motorista cadastrado)</option>'; return; }
+    $('atDriver').innerHTML = '<option value="">— selecione —</option>' + state.activityDrivers.map((d) =>
+      '<option value="' + esc(d.id) + '">' + esc(d.name) + ' (' + esc(d.email) + ')</option>'
+    ).join('');
+    const chosen = state.activityDriverId || (state.activityDrivers.length === 1 ? state.activityDrivers[0].id : '');
+    if (chosen) { $('atDriver').value = chosen; onActivityDriverChange(); }
+  }
+  async function persistActivity(vehicleId) {
+    const msg = $('atMsg');
+    hideAlert(msg);
+    const d = currentActivityDriver();
+    if (!d) { showAlert(msg, 'Selecione o motorista.'); return; }
+    const btn = $('atSave');
+    setLoading(btn, true);
+    const r = await api('/drivers/' + d.id + '/vehicle', { method: 'PATCH', body: { vehicle_id: vehicleId || null } });
+    setLoading(btn, false);
+    if (r.status === 401) return;
+    if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao salvar vínculo.'); return; }
+    closeActivityModal();
+    toast(vehicleId ? 'Veículo ' + (r.data.plate || '') + ' vinculado ao motorista.' : 'Vínculo de veículo removido.', 'success');
+    if (state.tab === 'drivers') loadDrivers();
+    loadOverview(true);
+  }
+  async function saveActivity(e) {
+    if (e) e.preventDefault();
+    await persistActivity($('atVehicle').value || null);
   }
 
   /* ======================================================================
@@ -1802,6 +1913,19 @@
     $('stClose').addEventListener('click', closeStatusModal);
     $('stCancel').addEventListener('click', closeStatusModal);
     $('statusForm').addEventListener('submit', saveStatus);
+    $('stActivitiesBtn').addEventListener('click', () => {
+      const d = currentStatusDriver();
+      if (!d) { showAlert($('stMsg'), 'Selecione um motorista para abrir Atividades.'); return; }
+      closeStatusModal();
+      openActivityModal(d);
+    });
+    $('activityModal').addEventListener('click', (e) => { if (e.target === $('activityModal')) closeActivityModal(); });
+    $('activityModal').addEventListener('overlay-close', closeActivityModal);
+    $('atClose').addEventListener('click', closeActivityModal);
+    $('atCancel').addEventListener('click', closeActivityModal);
+    $('atDriver').addEventListener('change', onActivityDriverChange);
+    $('activityForm').addEventListener('submit', saveActivity);
+    $('atUnlink').addEventListener('click', () => persistActivity(null));
     $('drivers').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-driver-action]');
       if (!btn) return;
@@ -1849,6 +1973,29 @@
       if (b) setUserMode(b.getAttribute('data-m'));
     });
     $('umPick').addEventListener('change', onPickUser);
+    $('umToggleActive').addEventListener('click', async () => {
+      if (!state.editUserId) return;
+      const u = state.userCache[state.editUserId];
+      if (!u) return;
+      const btn = $('umToggleActive');
+      const deactivating = btn.dataset.next === 'deactivate';
+      const ok = await confirmDialog({
+        title: deactivating ? 'Desativar motorista' : 'Reativar motorista',
+        message: deactivating
+          ? 'Desativar ' + u.name + '? O acesso ao sistema será encerrado (o histórico é mantido).'
+          : 'Reativar ' + u.name + '? O acesso ao sistema será restabelecido.',
+        confirmText: deactivating ? 'Desativar' : 'Reativar', danger: deactivating
+      });
+      if (!ok) return;
+      setLoading(btn, true);
+      const r = await api('/drivers/' + state.editUserId + '/' + (deactivating ? 'reject' : 'approve'), { method: 'PATCH' });
+      setLoading(btn, false);
+      if (r.status === 401) return;
+      if (!r.ok) { toast(r.data.error || 'Erro ao atualizar motorista.', 'error'); return; }
+      closeUserModal();
+      toast(deactivating ? 'Motorista desativado.' : 'Motorista reativado.', 'success');
+      loadDrivers();
+    });
 
     $('inspectModal').addEventListener('click', (e) => { if (e.target === $('inspectModal')) F.closeOverlay($('inspectModal')); });
     $('inspectModal').addEventListener('overlay-close', () => F.closeOverlay($('inspectModal')));
