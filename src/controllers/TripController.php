@@ -6,12 +6,25 @@ class TripController {
         $pdo = Database::pdo();
         try {
             $pdo->beginTransaction();
-            $st = $pdo->prepare('SELECT status, current_odometer FROM vehicles WHERE id = ? FOR UPDATE');
+            // Serializa check-ins do mesmo motorista, inclusive para veículos diferentes.
+            $driver = $pdo->prepare('SELECT status FROM users WHERE id = ? FOR UPDATE');
+            $driver->execute([$u['sub']]);
+            if ($driver->fetchColumn() !== 'ACTIVE') {
+                $pdo->rollBack(); http_response_code(403); echo json_encode(['error' => 'Motorista inativo']); return;
+            }
+            $st = $pdo->prepare('SELECT status, current_odometer, last_revision_odometer, revision_threshold_km FROM vehicles WHERE id = ? FOR UPDATE');
             $st->execute([$b['vehicleId']]);
             $v = $st->fetch();
             if (!$v || $v['status'] !== 'AVAILABLE') {
                 $pdo->rollBack();
                 http_response_code(409); echo json_encode(['error' => 'Veículo indisponível para check-in']); return;
+            }
+            $busy = $pdo->prepare("SELECT 1 FROM trips WHERE vehicle_id = ? AND status = 'ACTIVE'");
+            $busy->execute([$b['vehicleId']]);
+            $maintenance = $pdo->prepare('SELECT 1 FROM maintenance_orders WHERE vehicle_id = ? AND is_open = 1');
+            $maintenance->execute([$b['vehicleId']]);
+            if ($busy->fetch() || $maintenance->fetch() || (int)$v['current_odometer'] >= (int)$v['last_revision_odometer'] + (int)$v['revision_threshold_km']) {
+                $pdo->rollBack(); http_response_code(409); echo json_encode(['error' => 'Veículo em uso ou com manutenção pendente']); return;
             }
             // impede o motorista de estar em duas rotas ao mesmo tempo
             $open = $pdo->prepare("SELECT 1 FROM trips WHERE driver_id = ? AND status = 'ACTIVE'");

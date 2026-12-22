@@ -148,17 +148,19 @@
   .ci-btns button.sel-nok{background:var(--maint-bg);border-color:var(--maint-fg);color:var(--maint-fg)}
   .ci-btns button.sel-na{background:var(--off-bg);border-color:var(--off-fg);color:var(--off-fg)}
 </style>
+<link rel="stylesheet" href="/assets/ui.css">
+<script src="/assets/ui.js" defer></script>
 </head>
-<body>
+<body class="admin">
 
   <button class="hamburger hamburger-fixed" id="hamburgerLogin" aria-label="Menu">☰</button>
   <div id="loginView" class="login-wrap">
-    <div class="login-card">
-      <h1>Controle de Frota</h1><p id="loginSub">Selecione seu acesso</p>
+    <aside class="login-story"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true">F</span><div>Controle de Frota<small>Gestão de veículos e viagens</small></div></div><div class="eyebrow">Sua operação, conectada</div><h2>Mais controle.<br><span>Melhores caminhos.</span></h2><p>Da primeira saída à próxima revisão. Organize sua frota, acompanhe viagens e cuide de cada veículo em um só lugar.</p><div class="story-steps"><div><strong>01 / Planeje</strong>Veículos e equipe</div><div><strong>02 / Acompanhe</strong>Viagens e checklists</div><div><strong>03 / Cuide</strong>Inspeções e revisões</div></div><div class="route-art" aria-hidden="true"><span>Saída</span><span>Retorno</span></div></aside><div class="login-card">
+      <div class="eyebrow">Bem-vindo de volta</div><h1>Acesse sua área</h1><p id="loginSub">Escolha seu perfil para continuar.</p>
       <div id="roleSelect">
-        <button class="role-btn" id="roleMotorista"><span class="ico">🚚</span> Motorista</button>
-        <button class="role-btn" id="roleRevisor"><span class="ico">🔧</span> Revisor</button>
-        <button class="role-btn" id="roleAdmin"><span class="ico">📊</span> Administrativo</button>
+        <button class="role-btn" id="roleMotorista"><span class="role-icon" aria-hidden="true">↗</span><span class="role-copy">Motorista<small>Inicie viagens e registre checklists</small></span></button>
+        <button class="role-btn" id="roleRevisor"><span class="role-icon" aria-hidden="true">⌁</span><span class="role-copy">Revisor<small>Inspecione e libere os veículos</small></span></button>
+        <button class="role-btn" id="roleAdmin"><span class="role-icon" aria-hidden="true">▦</span><span class="role-copy">Administrativo<small>Gerencie a frota e sua equipe</small></span></button>
       </div>
       <div id="loginForm" class="hidden">
         <div id="areaTag" class="area-tag"></div>
@@ -166,7 +168,7 @@
         <label for="password">Senha</label><input id="password" type="password" autocomplete="current-password" placeholder="••••••••">
         <button id="loginBtn" class="btn btn-block">Entrar</button>
         <button class="btn-sec" id="backToRoles" style="width:100%;margin-top:10px">← Voltar e escolher outra área</button>
-        <div id="loginMsg" class="msg"></div>
+        <div id="loginMsg" class="msg" role="status" aria-live="polite"></div>
       </div>
     </div>
   </div>
@@ -191,7 +193,7 @@
 
   <div id="appView" class="hidden">
     <header>
-      <div class="title"><button class="hamburger" id="hamburger" aria-label="Menu">☰</button> 🚚 Controle de Frota</div>
+      <div class="title"><button class="hamburger" id="hamburger" aria-label="Menu">☰</button> <span>Controle de Frota</span></div><span class="header-caption">Gestão de veículos e viagens</span>
       <div class="right"><span class="role" id="roleTag"></span></div>
     </header>
     <nav>
@@ -202,13 +204,13 @@
     </nav>
     <main>
       <section id="fleetView">
-        <div class="toolbar"><h2>Visão da frota</h2>
+        <div class="toolbar"><div><div class="eyebrow">Visão geral</div><h2>Sua frota, em movimento</h2><p class="section-note">Disponibilidade, quilometragem e próximos cuidados.</p></div>
           <div class="actions"><span class="meta" id="updatedAt"></span>
             <button class="btn-sec" id="refreshBtn">Atualizar</button>
             <button class="btn adminOnly" id="newVehicleBtn" style="padding:9px 14px">+ Cadastrar veículo</button>
             <button class="btn-sec adminOnly" id="newDriverBtn">+ Cadastrar motorista</button>
             <button class="btn-sec adminOnly" id="newReviewerBtn">+ Cadastrar revisor</button></div></div>
-        <div class="summary" id="summary"></div><div id="fleet"></div>
+        <div class="summary" id="summary"></div><div class="fleet-filters"><label class="search-field" for="fleetSearch">Buscar veículo<input id="fleetSearch" type="search" placeholder="Placa, marca ou modelo…" autocomplete="off"></label><label for="fleetStatus">Situação<select id="fleetStatus"><option value="">Todas as situações</option value="AVAILABLE">Disponíveis</option><option value="IN_ROUTE">Em rota</option><option value="MAINTENANCE">Em manutenção</option><option value="AWAITING_REVISION">Aguardando revisão</option><option value="INACTIVE">Inativos</option></select></label><span class="result-count" id="fleetCount" role="status" aria-live="polite"></span></div><div id="fleet"></div>
       </section>
       <section id="driversView" class="hidden">
         <div class="toolbar"><h2>Motoristas</h2><button class="btn-sec" id="refreshDriversBtn">Atualizar</button></div>
@@ -538,12 +540,23 @@
     renderFleet(r.data.vehicles||[]);
     $('updatedAt').textContent='Atualizado às '+new Date().toLocaleTimeString('pt-BR');
   }
+  let fleetVehicles=[];
   function renderFleet(vs){
+    fleetVehicles=vs;
     const c={AVAILABLE:0,IN_ROUTE:0,MAINTENANCE:0,AWAITING_REVISION:0,INACTIVE:0};
     vs.forEach(v=>{if(c[v.status]!==undefined)c[v.status]++;});
     $('summary').innerHTML=stat('ok',c.AVAILABLE,'Disponíveis')+stat('route',c.IN_ROUTE,'Em rota')+stat('maint',c.MAINTENANCE,'Em manutenção')+stat('rev',c.AWAITING_REVISION,'Aguardando revisão')+stat('',vs.length,'Total');
-    $('fleet').innerHTML=vs.length?'<div class="grid">'+vs.map(card).join('')+'</div>':'<div class="empty">Nenhum veículo cadastrado.</div>';
+    renderFilteredFleet();
   }
+  function renderFilteredFleet(){
+    const query=$('fleetSearch').value.trim().toLocaleLowerCase('pt-BR');
+    const status=$('fleetStatus').value;
+    const vs=fleetVehicles.filter(v=>(!status||v.status===status)&&[v.plate,v.brand,v.model].join(' ').toLocaleLowerCase('pt-BR').includes(query));
+    $('fleetCount').textContent=vs.length+' de '+fleetVehicles.length+' veículos';
+    $('fleet').innerHTML=vs.length?'<div class="grid">'+vs.map(card).join('')+'</div>':'<div class="empty">'+(fleetVehicles.length?'Nenhum veículo corresponde à busca. Ajuste os filtros.':'Sua frota começa aqui. Cadastre o primeiro veículo para acompanhar sua operação.')+'</div>';
+  }
+  $('fleetSearch').addEventListener('input',renderFilteredFleet);
+  $('fleetStatus').addEventListener('change',renderFilteredFleet);
   function stat(cls,n,l){return '<div class="stat '+cls+'"><div class="n">'+n+'</div><div class="l">'+l+'</div></div>';}
   function card(v){
     const nextRev=(+v.last_revision_odometer||0)+(+v.revision_threshold_km||0),rem=nextRev-(+v.current_odometer||0);
@@ -558,9 +571,9 @@
     }else if(reviewBtn){
       actions='<div class="row-actions">'+reviewBtn+'</div>';
     }
-    return '<div class="vcard s-'+v.status+'" data-v=\''+esc(JSON.stringify(v))+'\'><div class="plate">'+esc(v.plate)+'</div>'+
+    return '<div class="vcard s-'+v.status+'" data-v=\''+esc(JSON.stringify(v)).replace(/'/g,'&#39;')+'\'><div class="plate">'+esc(v.plate)+'</div>'+
       '<div class="model">'+esc(v.brand)+' '+esc(v.model)+' · '+esc(v.year)+'</div><span class="badge '+v.status+'">'+(STATUS[v.status]||v.status)+'</span>'+
-      '<div class="km">'+(+v.current_odometer||0).toLocaleString('pt-BR')+' km</div>'+revLine+histLine+actions+'</div>';
+      '<div class="km">'+(+v.current_odometer||0).toLocaleString('pt-BR')+' km</div>'+revLine+'<div class="revision-meter '+(rem<=0?'due':'')+'" aria-hidden="true"><span style="width:'+Math.max(0,Math.min(100,100*(1-rem/Math.max(1,+v.revision_threshold_km))))+'%"></span></div>'+histLine+actions+'</div>';
   }
   function openModal(v){
     editingId=v?v.id:null; $('vmTitle').textContent=v?'Editar veículo':'Cadastrar veículo';
@@ -695,9 +708,9 @@
     CHECKUP.forEach(g=>{
       html+='<div class="cgroup">'+esc(g.group)+'</div>';
       g.items.forEach(it=>{
-        checkup[it]='OK';
+        checkup[it]=null;
         html+='<div class="ci"><span class="ci-l">'+esc(it)+'</span><div class="ci-btns" data-item="'+esc(it)+'">'+
-          '<button data-s="OK" class="sel-ok">OK</button>'+
+          '<button data-s="OK">OK</button>'+
           '<button data-s="NOK">Não conf.</button>'+
           '<button data-s="NA">N/A</button></div></div>';
       });
@@ -724,6 +737,7 @@
   }
   async function releaseVehicle(){
     if(!inspectId)return;
+    if(Object.values(checkup).some(value=>value===null))return alert('Marque todos os itens do check-up antes de continuar.');
     const notes=(document.getElementById('inspNotes')||{}).value||'';
     const nok=Object.keys(checkup).filter(k=>checkup[k]==='NOK');
     if(nok.length){
@@ -732,7 +746,7 @@
     const r=await api('/vehicles/'+inspectId+'/release',{method:'PATCH',body:JSON.stringify({items:checkup,notes})});
     if(r.status===401)return logout(); if(!r.ok)return alert(r.data.error||'Erro');
     $('inspectModal').classList.add('hidden');
-    if(!r.data.released) alert('Inspeção registrada. Veículo mantido em manutenção pelos itens não conformes.');
+    if(!r.data.released) alert(r.data.status==='AWAITING_REVISION'?'Manutenção concluída. O veículo ainda precisa da revisão por quilometragem.':'Inspeção registrada. Veículo mantido em manutenção pelos itens não conformes.');
     loadQueue();
   }
 

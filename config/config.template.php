@@ -1,5 +1,5 @@
 <?php
-// Gerado automaticamente pelo install.sh. NAO versionar este arquivo.
+// Modelo para automação de implantação. Substitua os marcadores em config.php.
 return [
     'db_host'    => '__DB_HOST__',
     'db_name'    => '__DB_NAME__',

@@ -6,6 +6,11 @@ class Auth {
         $c = require __DIR__ . '/../config/config.php';
         $payload = Jwt::decode(substr($hdr, 7), $c['jwt_secret']);
         if (!$payload) self::deny(401, 'Token inválido ou expirado');
+        $st = Database::pdo()->prepare('SELECT role, status FROM users WHERE id = ?');
+        $st->execute([$payload['sub']]);
+        $user = $st->fetch();
+        if (!$user || $user['status'] !== 'ACTIVE') self::deny(401, 'Conta inativa ou inexistente');
+        $payload['role'] = $user['role'];
         return $payload;
     }
 

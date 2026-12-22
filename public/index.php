@@ -2,6 +2,7 @@
 require __DIR__ . '/../src/Database.php';
 require __DIR__ . '/../src/Jwt.php';
 require __DIR__ . '/../src/Auth.php';
+require __DIR__ . '/../src/Inspection.php';
 require __DIR__ . '/../src/controllers/AuthController.php';
 require __DIR__ . '/../src/controllers/TripController.php';
 require __DIR__ . '/../src/controllers/ChecklistController.php';
@@ -12,12 +13,25 @@ require __DIR__ . '/../src/controllers/UserController.php';
 require __DIR__ . '/../src/controllers/ReportController.php';
 
 header('Content-Type: application/json');
+set_exception_handler(function (Throwable $e): void {
+    error_log((string)$e);
+    http_response_code(500);
+    echo json_encode(['error' => 'Erro interno. Tente novamente ou contate o administrador.']);
+});
 
 $method = $_SERVER['REQUEST_METHOD'];
 $path   = '/' . trim(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/');
 $seg    = array_values(array_filter(explode('/', $path), fn($s) => $s !== ''));
 parse_str(parse_url($_SERVER['REQUEST_URI'], PHP_URL_QUERY) ?? '', $query);
-$body   = json_decode(file_get_contents('php://input'), true) ?? [];
+$rawBody = file_get_contents('php://input');
+$body = [];
+if ($rawBody !== '') {
+    $decoded = json_decode($rawBody);
+    if (json_last_error() !== JSON_ERROR_NONE || !is_object($decoded)) {
+        http_response_code(400); echo json_encode(['error' => 'O corpo deve ser um objeto JSON válido']); exit;
+    }
+    $body = json_decode($rawBody, true);
+}
 
 // estaticas
 if ($method === 'GET'  && $path === '/health')             { echo json_encode(['ok' => true]); exit; }
