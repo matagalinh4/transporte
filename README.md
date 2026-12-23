@@ -191,6 +191,8 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 - **Design system próprio** em CSS (sem dependências): tokens de cor, tema claro/escuro persistido,
   tipografia do sistema, ícones SVG inline, sombras e transições suaves.
 - **Painel**: login em tela dividida; shell com sidebar fixa no desktop e menu off-canvas no celular;
+  no rodapé do menu ficam o usuário, o botão de tema (somente ícone, sem o texto “Modo escuro”), os
+  acessos **Motorista**, **Revisor** e **Administrativo** (sem o rótulo “Acessos”) logo acima de **Sair**;
   o item **Dashboard** (antigo “Frota”) mostra cartões de estatística clicáveis que filtram a frota,
   busca sem acento e cartões de veículo com medidor de revisão, histórico e link da última
   localização no mapa; tabela de motoristas com botões **“Novo cadastro”** e **“Editar existente”**
