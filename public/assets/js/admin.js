@@ -1240,7 +1240,7 @@
     const list = state.routes;
     $('routesCount').textContent = list.length ? list.length + (list.length === 1 ? ' rota' : ' rotas') : '';
     if (!list.length) {
-      $('routes').innerHTML = emptyState('route', 'Nenhuma rota vinculada', 'Use “Nova rota” para criar uma rota e vincular a um motorista ou deixá-la sem vínculo. No check-in o motorista assume a rota vinculada mais antiga.');
+      $('routes').innerHTML = emptyState('route', 'Nenhuma rota vinculada', 'Use “Nova rota” para criar uma rota e vincular a um motorista ou deixá-la disponível. No check-in o motorista assume a rota vinculada mais antiga.');
       return;
     }
     $('routes').innerHTML = '<div class="route-list">' + list.map((r) => {
@@ -1257,9 +1257,10 @@
       }
       if (canDelete) side += '<button class="btn btn-danger-soft btn-sm" type="button" data-route-action="delete" data-id="' + id + '">' + icon('trash', 'i-sm') + ' Apagar</button>';
       const unassigned = !(r.driver_id && r.driver_name);
+      const statusLabel = (r.status === 'ASSIGNED' && unassigned) ? 'Disponível' : (ROUTE_STATUS[r.status] || r.status);
+      const statusCls = (r.status === 'ASSIGNED' && unassigned) ? 'LIVRE' : r.status;
       return '<article class="route-item"><div class="route-ico">' + icon('route') + '</div><div class="route-main">' +
-        '<div class="route-top"><strong>' + esc(r.title) + '</strong><span class="badge ' + esc(r.status) + '">' + esc(ROUTE_STATUS[r.status] || r.status) + '</span>' +
-          (unassigned ? '<span class="badge free">Sem vínculo</span>' : '') + '</div>' +
+        '<div class="route-top"><strong>' + esc(r.title) + '</strong><span class="badge ' + esc(statusCls) + '">' + esc(statusLabel) + '</span></div>' +
         '<div class="route-path">' + icon('map-pin') + esc(r.origin) + icon('arrow-right') + icon('map-pin') + esc(r.destination) + '</div>' +
         '<div class="route-meta">' +
           '<span>' + icon('user') + ' Motorista: <b>' + routeDriverText(r) + '</b></span>' +
@@ -1457,7 +1458,7 @@
     $('routeTitle').textContent = editing ? 'Editar rota' : 'Nova rota';
     $('rtSub').textContent = editing
       ? 'Altere os dados da rota e o motorista vinculado (ou deixe sem motorista).'
-      : 'Vincule a rota a um motorista ou deixe sem vínculo para ser assumida no check-in.';
+      : 'Vincule a rota a um motorista ou deixe-a disponível para ser assumida no check-in.';
     $('rtSave').textContent = editing ? 'Salvar alterações' : 'Salvar rota';
     $('rtTitle').value = editing ? (route.title || '') : '';
     $('rtOrigin').value = editing ? (route.origin || '') : '';

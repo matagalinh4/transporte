@@ -135,7 +135,8 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 - **Rotas vinculadas pelo administrativo**: aba **Rotas** → “Nova rota” cria a rota com
   título, origem, destino e, **opcionalmente**, motorista ativo (a rota pode ficar **sem motorista
   vinculado**), **Percurso Total (Km)**, **Dia e horário de saída** e **Data e horário de retorno**.
-  O status da rota determinada aparece como **Vinculada** (e “Vinculada em” na data de criação).
+  O status da rota aparece como **Vinculada** (e “Vinculada em” na data de criação) somente quando há
+  um motorista determinado; sem motorista, a rota aparece como **Disponível** (não exibe “Sem vínculo”).
   Na janela de rota (Nova/Editar), os campos de data e horário ficam separados (**Data de saída** +
   **Horário de saída** e **Data de retorno** + **Horário de retorno**) e são mutuamente exclusivos
   com o **calendário**: preencher as datas/horários manuais neutraliza o calendário; clicar no
