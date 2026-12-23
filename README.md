@@ -229,7 +229,9 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
   acessos **Motorista**, **Revisor** e **Administrativo** (sem o rótulo “Acessos”) logo acima de **Sair**;
   o item **Dashboard** (antigo “Frota”) mostra cartões de estatística clicáveis que filtram a frota,
   busca sem acento e cartões de veículo com medidor de revisão, histórico e link da última
-  localização no mapa; tabela de motoristas com botões **“Novo cadastro”** e **“Editar existente”**
+  localização no mapa; nas ações do Dashboard o botão **“Atividade”** fica em destaque (abre a
+  **Atividade do motorista**) e o cadastro de veículo fica na tela **Veículos**; tabela de motoristas
+  com botões **“Novo cadastro”** e **“Editar existente”**
   (abrem o mesmo modal de usuário já no modo correspondente); tela própria de **Revisores** no menu
   (admin), para onde foi transferido o botão **“Revisor”** do Dashboard, com lista de revisores,
   **Editar existente** e **Revisor** (novo cadastro); fila de

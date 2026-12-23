@@ -2490,7 +2490,7 @@
 
     // frota
     $('refreshBtn').addEventListener('click', () => loadFleet());
-    $('newVehicleBtn').addEventListener('click', () => openVehicleModal(null));
+    $('dashboardActivityBtn').addEventListener('click', () => openActivityModal(null));
     $('newDriverBtn').addEventListener('click', () => openUserModal('DRIVER'));
     $('newReviewerBtn').addEventListener('click', () => openUserModal('REVIEWER'));
     $('fleetSearch').addEventListener('input', F.debounce(renderFleetList, 180));
