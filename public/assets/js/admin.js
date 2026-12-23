@@ -453,6 +453,23 @@
     loadOverview(true);
   }
 
+  async function deleteVehicle(id) {
+    const v = findVehicle(id);
+    if (!v) return;
+    const ok = await confirmDialog({
+      title: 'Apagar veículo',
+      message: 'Atenção: apagar definitivamente o veículo ' + v.plate + ' (' + v.brand + ' ' + v.model + ')? Esta ação remove o veículo do cadastro e não pode ser desfeita. Veículos com histórico, viagens, rotas, ocorrências ou motorista vinculado não podem ser apagados.',
+      confirmText: 'Apagar veículo', cancelText: 'Cancelar', danger: true
+    });
+    if (!ok) return;
+    const r = await api('/vehicles/' + id, { method: 'DELETE' });
+    if (r.status === 401) return;
+    if (!r.ok) return toast(r.data.error || 'Erro ao apagar veículo.', 'error');
+    toast('Veículo ' + (r.data.plate || v.plate) + ' apagado.', 'success');
+    if (state.vehDetailId === id) closeVehicleDetail();
+    refreshVehicleViews();
+  }
+
   async function onFleetAction(action, id) {
     const v = findVehicle(id);
     if (!v) return;
@@ -566,7 +583,8 @@
     const q = normalize(($('vehSearch') && $('vehSearch').value || '').trim());
     const st = $('vehStatus') ? $('vehStatus').value : '';
     const list = state.vehVehicles.filter((v) => {
-      if (st && v.status !== st) return false;
+      const stKey = v.activity_state_key || v.status;
+      if (st && stKey !== st) return false;
       if (!q) return true;
       return normalize([v.plate, v.brand, v.model, v.year, v.assigned_driver_name || ''].join(' ')).includes(q);
     });
@@ -588,22 +606,36 @@
     return '<span class="badge ' + esc(v.activity_state_key) + '" title="Status de atividade">' + esc(v.activity_state) + '</span>';
   }
 
+  function vehStatusInfo(v) {
+    const key = v.activity_state_key || v.status;
+    const label = v.activity_state || STATUS[v.status] || v.status;
+    return { key: key, label: label };
+  }
+
   function vehListItem(v) {
     const cur = Number(v.current_odometer) || 0;
     const linked = v.assigned_driver_name
       ? '<span>' + icon('user') + ' ' + esc(v.assigned_driver_name) + '</span>' : '';
     const route = v.current_route
       ? '<span>' + icon('route') + ' ' + esc(v.current_route) + '</span>' : '';
-    const act = v.activity_state_key
-      ? '<span class="veh-activity"><span class="veh-activity-label">Status:</span>' + vehicleActivityBadge(v) + '</span>' : '';
-    return '<button type="button" class="veh-item" data-veh-id="' + esc(v.id) + '">' +
-      '<span class="veh-item-ico">' + icon('truck') + '</span>' +
-      '<span class="veh-item-copy">' +
-        '<span class="veh-item-top"><span class="veh-plate">' + esc(v.plate) + '</span>' +
-        '<span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span>' + act + '</span>' +
-        '<span class="veh-model" style="display:block">' + esc(v.brand) + ' ' + esc(v.model) + ' · ' + esc(v.year) + '</span>' +
-        '<span class="veh-meta"><span>' + icon('gauge', 'i-sm') + ' ' + F.fmtKm(cur) + '</span>' + linked + route + '</span>' +
-      '</span>' + icon('chevron-right', 'veh-chev') + '</button>';
+    const st = vehStatusInfo(v);
+    const admin = state.role === 'ADMIN';
+    const cardActions = admin
+      ? '<span class="veh-card-actions">' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-veh-card-action="activity" data-id="' + esc(v.id) + '" title="Atividade do motorista">' + icon('car', 'i-sm') + ' Atividade</button>' +
+          '<button type="button" class="btn btn-danger-soft btn-sm" data-veh-card-action="delete" data-id="' + esc(v.id) + '" title="Apagar veículo">' + icon('trash', 'i-sm') + ' Apagar</button>' +
+        '</span>'
+      : '';
+    return '<div class="veh-item" data-veh-id="' + esc(v.id) + '">' +
+      '<button type="button" class="veh-item-main" data-veh-open="' + esc(v.id) + '">' +
+        '<span class="veh-item-ico">' + icon('truck') + '</span>' +
+        '<span class="veh-item-copy">' +
+          '<span class="veh-item-top"><span class="veh-plate">' + esc(v.plate) + '</span>' +
+          '<span class="badge ' + esc(st.key) + '">' + esc(st.label) + '</span></span>' +
+          '<span class="veh-model" style="display:block">' + esc(v.brand) + ' ' + esc(v.model) + ' · ' + esc(v.year) + '</span>' +
+          '<span class="veh-meta"><span>' + icon('gauge', 'i-sm') + ' ' + F.fmtKm(cur) + '</span>' + linked + route + '</span>' +
+        '</span>' + icon('chevron-right', 'veh-chev') +
+      '</button>' + cardActions + '</div>';
   }
 
   function openVehicleDetail(v) {
@@ -618,10 +650,10 @@
     const warn = !due && pct >= 80;
     const meterCls = due ? ' due' : (warn ? ' warn' : '');
     const revLabel = due ? 'Revisão vencida' : 'Próxima revisão em ' + F.fmtKm(rem);
+    const st = vehStatusInfo(v);
     $('vehDetailTitle').textContent = 'Veículo ' + v.plate;
     $('vehDetailSub').innerHTML = esc(v.brand) + ' ' + esc(v.model) + ' · ' + esc(v.year) +
-      ' · <span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span>' +
-      (v.activity_state_key ? ' · <span class="badge ' + esc(v.activity_state_key) + '">' + esc(v.activity_state) + '</span>' : '');
+      ' · <span class="badge ' + esc(st.key) + '">' + esc(st.label) + '</span>';
     let locHtml = '<span class="val">—</span>';
     if (v.last_lat != null && v.last_lng != null) {
       const url = 'https://www.google.com/maps?q=' + encodeURIComponent(v.last_lat + ',' + v.last_lng);
@@ -632,8 +664,7 @@
       '<div class="veh-detail-hero"><span class="plate-box"><span class="plate-country">BRASIL</span>' + esc(v.plate) + '</span>' +
         '<div class="veh-detail-model">' + esc(v.brand) + ' ' + esc(v.model) + ' · ' + esc(v.year) + '</div>' +
         '<div class="veh-detail-status-row">' +
-          '<span class="veh-status-item"><small>Situação</small><span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span></span>' +
-          (v.activity_state_key ? '<span class="veh-status-item"><small>Status de atividade</small>' + vehicleActivityBadge(v) + '</span>' : '') +
+          '<span class="veh-status-item"><small>Status</small><span class="badge ' + esc(st.key) + '">' + esc(st.label) + '</span></span>' +
         '</div>' +
         '<div class="veh-detail-odo">' + icon('gauge') + ' ' + F.fmtInt(cur) + ' <small>km</small></div>' +
       '</div>' +
@@ -655,6 +686,7 @@
     if (canReview) actions += '<button class="btn btn-secondary" type="button" data-veh-action="review" data-id="' + esc(v.id) + '" title="Enviar veículo para revisão (Revisor)">' + icon('shield', 'i-sm') + ' Revisão</button>';
     if (admin && v.status === 'AVAILABLE') actions += '<button class="btn btn-danger-soft" type="button" data-veh-action="inactivate" data-id="' + esc(v.id) + '">' + icon('power', 'i-sm') + ' Inativar veículo</button>';
     if (admin && v.status === 'INACTIVE') actions += '<button class="btn btn-secondary" type="button" data-veh-action="activate" data-id="' + esc(v.id) + '">' + icon('rotate-ccw', 'i-sm') + ' Reativar veículo</button>';
+    if (admin) actions += '<button class="btn btn-danger-soft" type="button" data-veh-action="delete" data-id="' + esc(v.id) + '" title="Apagar veículo definitivamente">' + icon('trash', 'i-sm') + ' Apagar</button>';
     actions += '<button class="btn btn-secondary" type="button" data-veh-action="close">' + icon('arrow-left', 'i-sm') + ' Voltar à lista</button>';
     $('vehDetailFoot').innerHTML = '<div class="veh-detail-actions">' + actions + '</div>';
     F.openOverlay($('vehDetailModal'));
@@ -2489,9 +2521,24 @@
     $('vehSearch').addEventListener('input', F.debounce(renderVehiclesScreen, 180));
     $('vehStatus').addEventListener('change', renderVehiclesScreen);
     $('vehiclesList').addEventListener('click', (e) => {
-      const item = e.target.closest('[data-veh-id]');
+      const actionBtn = e.target.closest('[data-veh-card-action]');
+      if (actionBtn) {
+        e.stopPropagation();
+        const action = actionBtn.getAttribute('data-veh-card-action');
+        const id = actionBtn.getAttribute('data-id');
+        const v = state.vehVehicles.find((x) => x.id === id) || findVehicle(id);
+        if (!v) return;
+        if (action === 'activity') {
+          openActivityModal(v.assigned_driver_id ? { id: v.assigned_driver_id } : null, { vehicleId: v.id });
+        } else if (action === 'delete') {
+          deleteVehicle(id);
+        }
+        return;
+      }
+      const item = e.target.closest('[data-veh-open]') || e.target.closest('[data-veh-id]');
       if (!item) return;
-      const v = state.vehVehicles.find((x) => x.id === item.getAttribute('data-veh-id'));
+      const id = item.getAttribute('data-veh-open') || item.getAttribute('data-veh-id');
+      const v = state.vehVehicles.find((x) => x.id === id);
       if (v) openVehicleDetail(v);
     });
     $('vehDetailModal').addEventListener('click', (e) => { if (e.target === $('vehDetailModal')) closeVehicleDetail(); });
@@ -2511,6 +2558,7 @@
         openActivityModal(v.assigned_driver_id ? { id: v.assigned_driver_id } : null, { vehicleId: v.id });
         return;
       }
+      if (action === 'delete') { await deleteVehicle(id); return; }
       closeVehicleDetail();
       await onFleetAction(action, id);
     });

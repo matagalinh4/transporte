@@ -186,6 +186,7 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 | GET | `/vehicles` | ADMIN, REVIEWER | Lista com último motorista/revisor, última localização, motorista vinculado e status de atividade derivado (`activity_state_key`/`activity_state`) |
 | POST | `/vehicles` | ADMIN | Cadastro (valida placa, ano, hodômetro e intervalo de revisão) |
 | PATCH | `/vehicles/{id}` | ADMIN | Edição (bloqueia mudança de hodômetro em rota) |
+| DELETE | `/vehicles/{id}` | ADMIN | Apaga o veículo definitivamente (bloqueado se em trânsito, vinculado a motorista ou com histórico/viagens/rotas/ocorrências/inspeções/manutenção/localizações/alertas/multas) |
 | GET | `/vehicles/available` | DRIVER | Veículos disponíveis para check-in |
 | PATCH | `/vehicles/{id}/activate` \| `inactivate` \| `send-to-review` | ADMIN / ADMIN,REVIEWER | Transições de estado |
 | GET | `/trips/active` | DRIVER | Viagem ativa e se já houve checklist de saída |
@@ -241,17 +242,20 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
   fechamento por Escape/clique no fundo e respeito a `prefers-reduced-motion`.
 - **Menu lateral → Veículos**: tela dedicada no estilo da área do motorista, com os botões
   **“Atividade”** (admin — abre a **Atividade do motorista**), **“Mostrar lista de veículos”** e
-  **“Cadastrar Veículos”** (admin), busca e filtro por situação. A lista usa cartões clicáveis (placa,
-  modelo, situação, **status de atividade**, odômetro, motorista vinculado e rota) que abrem o detalhe
+  **“Cadastrar Veículos”** (admin), busca e filtro por status. A lista usa cartões clicáveis (placa,
+  modelo, **status único do veículo**, odômetro, motorista vinculado e rota) que abrem o detalhe
   do veículo como no app do motorista: hodômetro, medidor de revisão, último motorista/revisor,
   motorista vinculado, rota atual, última localização com link do mapa e ações pertinentes ao veículo
   (**Atividade**, **Editar**, **Revisão** — envia o carro para o revisor após confirmação —,
-  **Inativar/Reativar** e **Voltar à lista**), respeitando o papel (revisor visualiza e envia para
-  revisão, sem cadastrar/editar).
-  O **Status de atividade do veículo** é derivado: **Em Trânsito** (em rota, viagem ativa ou vinculado
-  a uma rota ainda vigente — determinada/em andamento), **Livre** (sem nenhuma vinculação),
-  **Não disponível** (vinculado a motorista ou rota não vigente, sem trânsito), **Em Revisão**
-  (aguardando revisão), **Em Manutenção** (em manutenção) e **Fora da Frota** (inativo).
+  **Inativar/Reativar**, **Apagar** — com aviso de exclusão e somente sem histórico/registros
+  vinculados — e **Voltar à lista**). Cada cartão da lista também traz os botões **Atividade** e
+  **Apagar** diretamente no quadrinho do carro (admin), respeitando o papel (revisor visualiza e envia
+  para revisão, sem cadastrar/editar/apagar).
+  A **situação** e o antigo **status de atividade** foram mesclados em um único **Status do veículo**:
+  **Em Trânsito** (em rota, viagem ativa ou vinculado a uma rota ainda vigente — determinada/em
+  andamento), **Livre** (sem nenhuma vinculação), **Não disponível** (vinculado a motorista ou rota não
+  vigente, sem trânsito), **Em Revisão** (aguardando revisão), **Em Manutenção** (em manutenção) e
+  **Fora da Frota** (inativo).
 - **Menu do usuário (Perfil / Sair)**: clicar no usuário atual no topo (painel ou área do motorista)
   abre um menu com **Perfil** e **Sair**. O Perfil permite **mudar a foto** (JPG/PNG/WEBP/GIF até
   5 MB, exibida no topo, sidebar e drawer), **corrigir dados** (nome, e-mail, telefone; motorista

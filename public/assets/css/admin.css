@@ -571,7 +571,10 @@ html.dark .status-help { color: var(--accent); }
   transition: border-color var(--ease), box-shadow var(--ease), transform var(--ease);
 }
 .veh-item:hover { border-color: var(--accent); box-shadow: var(--shadow-md); transform: translateY(-1px); }
-.veh-item:active { transform: scale(.995); }
+.veh-item-main { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; padding: 0; text-align: left; color: inherit; background: transparent; border: 0; }
+.veh-item-main:active { transform: scale(.995); }
+.veh-card-actions { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.veh-card-actions .btn { min-height: 32px; padding: 5px 10px; font-size: 12px; }
 .veh-item .veh-item-ico {
   width: 48px; height: 48px; border-radius: 13px; display: grid; place-items: center; flex-shrink: 0;
   background: var(--accent-soft); color: var(--accent-strong);
@@ -587,8 +590,8 @@ html.dark .veh-item .veh-item-ico { color: var(--accent); }
 .veh-item .veh-meta { display: flex; align-items: center; gap: 5px 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 8px; }
 .veh-item .veh-meta span { display: inline-flex; align-items: center; gap: 5px; }
 .veh-item .veh-meta .i { width: 14px; height: 14px; }
-.veh-item > .veh-chev { color: var(--muted); flex-shrink: 0; transition: transform var(--ease), color var(--ease); }
-.veh-item:hover > .veh-chev { color: var(--accent); transform: translateX(3px); }
+.veh-item .veh-chev { color: var(--muted); flex-shrink: 0; transition: transform var(--ease), color var(--ease); }
+.veh-item:hover .veh-chev { color: var(--accent); transform: translateX(3px); }
 
 /* Calendário compacto da rota (mês inteiro) */
 .route-cal { max-width: 320px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 10px 11px 11px; box-shadow: var(--shadow-xs); }

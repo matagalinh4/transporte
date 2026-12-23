@@ -59,7 +59,7 @@ if ($isMultipart) {
 if ($method === 'GET' && $path === '/health') {
     $db = false;
     try { Database::pdo()->query('SELECT 1'); $db = true; } catch (Throwable $e) {}
-    echo json_encode(['ok' => true, 'db' => $db, 'version' => '2.3.9']);
+    echo json_encode(['ok' => true, 'db' => $db, 'version' => '2.4.0']);
     exit;
 }
 if ($method === 'POST' && $path === '/auth/register')      { AuthController::register($body); exit; }
@@ -91,6 +91,7 @@ if ($method === 'GET'  && count($seg) === 2 && $seg[0] === 'reports') { ReportCo
 
 /* ---------- 2 segmentos ---------- */
 if ($method === 'PATCH' && count($seg) === 2 && $seg[0] === 'vehicles') { VehicleController::update($seg[1], $body); exit; }
+if ($method === 'DELETE' && count($seg) === 2 && $seg[0] === 'vehicles') { VehicleController::delete($seg[1]); exit; }
 if ($method === 'PATCH' && count($seg) === 2 && $seg[0] === 'users')    { UserController::update($seg[1], $body); exit; }
 if ($method === 'PATCH' && count($seg) === 2 && $seg[0] === 'routes')   { RouteController::update($seg[1], $body); exit; }
 if ($method === 'DELETE' && count($seg) === 2 && $seg[0] === 'routes')  { RouteController::delete($seg[1]); exit; }

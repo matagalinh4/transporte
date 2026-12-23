@@ -7,8 +7,8 @@
 <title>Controle de Frota</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230c8a92'/%3E%3Cpath d='M14 40h5V22H11v18h3Zm4 0h10V22H18v18Zm22 0h4a2 2 0 0 0 2-2v-5l-6-6h-7v13h3m-1 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm10 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script>try{if(localStorage.getItem('fleet_theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
-<link rel="stylesheet" href="/assets/css/base.css?v=2.3.9">
-<link rel="stylesheet" href="/assets/css/admin.css?v=2.3.9">
+<link rel="stylesheet" href="/assets/css/base.css?v=2.4.0">
+<link rel="stylesheet" href="/assets/css/admin.css?v=2.4.0">
 </head>
 <body class="admin">
 
@@ -280,13 +280,14 @@
                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
                 <input id="vehSearch" type="search" placeholder="Buscar por placa, marca, modelo ou motorista…" autocomplete="off" aria-label="Buscar veículo">
               </div>
-              <select id="vehStatus" aria-label="Filtrar por situação">
-                <option value="">Todas as situações</option>
-                <option value="AVAILABLE">Disponíveis</option>
-                <option value="IN_ROUTE">Em rota</option>
-                <option value="MAINTENANCE">Em manutenção</option>
-                <option value="AWAITING_REVISION">Aguardando revisão</option>
-                <option value="INACTIVE">Inativos</option>
+              <select id="vehStatus" aria-label="Filtrar por status">
+                <option value="">Todos os status</option>
+                <option value="LIVRE">Livre</option>
+                <option value="EM_TRANSITO">Em Trânsito</option>
+                <option value="NAO_DISPONIVEL">Não disponível</option>
+                <option value="EM_REVISAO">Em Revisão</option>
+                <option value="EM_MANUTENCAO">Em Manutenção</option>
+                <option value="FORA_DA_FROTA">Fora da Frota</option>
               </select>
               <span class="veh-filter-count" id="vehFilterCount" role="status" aria-live="polite"></span>
             </div>
@@ -818,7 +819,7 @@
 
   <div id="toastRoot" class="toast-container" aria-live="polite"></div>
 
-  <script src="/assets/js/core.js?v=2.3.9"></script>
-  <script src="/assets/js/admin.js?v=2.3.9"></script>
+  <script src="/assets/js/core.js?v=2.4.0"></script>
+  <script src="/assets/js/admin.js?v=2.4.0"></script>
 </body>
 </html>

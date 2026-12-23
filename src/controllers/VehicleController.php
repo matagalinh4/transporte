@@ -246,6 +246,57 @@ class VehicleController {
         }
     }
 
+    /** Apaga o veículo definitivamente (somente sem histórico/registros vinculados). */
+    public static function delete(string $id): void {
+        Auth::requireRole('ADMIN');
+        $pdo = Database::pdo();
+        try {
+            $pdo->beginTransaction();
+            $st = $pdo->prepare('SELECT id, plate, status FROM vehicles WHERE id = ? FOR UPDATE');
+            $st->execute([$id]);
+            $v = $st->fetch();
+            if (!$v) { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Veículo não encontrado']); return; }
+            if ($v['status'] === 'IN_ROUTE') {
+                $pdo->rollBack(); http_response_code(409);
+                echo json_encode(['error' => 'Veículo em trânsito não pode ser apagado']); return;
+            }
+            $linked = $pdo->prepare('SELECT name FROM users WHERE assigned_vehicle_id = ? LIMIT 1');
+            $linked->execute([$id]);
+            $driverName = $linked->fetchColumn();
+            if ($driverName) {
+                $pdo->rollBack(); http_response_code(409);
+                echo json_encode(['error' => 'Veículo vinculado ao motorista ' . $driverName . ' não pode ser apagado. Desvincule antes ou use Inativar.']); return;
+            }
+            $deps = [
+                ['trips', 'histórico de viagens'],
+                ['routes', 'rotas'],
+                ['occurrences', 'ocorrências'],
+                ['inspections', 'inspeções'],
+                ['maintenance_orders', 'ordens de manutenção'],
+                ['vehicle_locations', 'localizações'],
+                ['alerts', 'alertas'],
+                ['fines', 'multas'],
+            ];
+            foreach ($deps as $dep) {
+                [$table, $label] = $dep;
+                try {
+                    $q = $pdo->prepare("SELECT 1 FROM $table WHERE vehicle_id = ? LIMIT 1");
+                    $q->execute([$id]);
+                    if ($q->fetchColumn()) {
+                        $pdo->rollBack(); http_response_code(409);
+                        echo json_encode(['error' => 'Veículo possui ' . $label . ' vinculadas e não pode ser apagado. Use Inativar para retirá-lo da frota.']); return;
+                    }
+                } catch (Throwable $e) { /* tabela ausente em instalações antigas */ }
+            }
+            $pdo->prepare('DELETE FROM vehicles WHERE id = ?')->execute([$id]);
+            $pdo->commit();
+            echo json_encode(['id' => $id, 'plate' => $v['plate'], 'deleted' => true]);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            http_response_code(500); echo json_encode(['error' => 'Falha ao apagar veículo']);
+        }
+    }
+
     public static function sendToReview(string $id): void {
         $u = Auth::requireRole('ADMIN', 'REVIEWER');
         $pdo = Database::pdo();
