@@ -21,12 +21,96 @@ class DriverController {
     }
 
     /**
+     * Verifica se uma rota está vigente agora conforme a programação:
+     * - com dias marcados no calendário (route_days) ou mês inteiro (route_month): somente nos dias
+     *   marcados e dentro do horário marcado (saída/retorno; sem horário = dia inteiro);
+     * - com datas/horários manuais: entre a saída e o retorno previstos;
+     * - sem programação definida: considera-se vigente (rota vinculada sem calendário/datas).
+     */
+    private static function routeScheduleActive(array $route, string $now): bool {
+        $today = substr($now, 0, 10);
+        $nowMin = substr($now, 0, 16);
+        $curTime = substr($now, 11, 5);
+
+        $days = [];
+        if (!empty($route['route_days'])) {
+            $decoded = json_decode((string)$route['route_days'], true);
+            if (is_array($decoded)) {
+                foreach ($decoded as $d) {
+                    $d = trim((string)$d);
+                    if ($d !== '') $days[] = $d;
+                }
+            }
+        }
+        $month = trim((string)($route['route_month'] ?? ''));
+        $dep = trim((string)($route['planned_departure_at'] ?? ''));
+        $ret = trim((string)($route['planned_return_at'] ?? ''));
+
+        if ($days || $month !== '') {
+            $dayOk = ($days && in_array($today, $days, true)) || ($month !== '' && substr($today, 0, 7) === $month);
+            if (!$dayOk) return false;
+            $depTime = $dep !== '' ? substr($dep, 11, 5) : null;
+            $retTime = $ret !== '' ? substr($ret, 11, 5) : null;
+            if ($depTime === null && $retTime === null) return true;
+            $depTime = $depTime ?? '00:00';
+            $retTime = $retTime ?? '23:59';
+            if ($depTime <= $retTime) return $curTime >= $depTime && $curTime <= $retTime;
+            return $curTime >= $depTime || $curTime <= $retTime;
+        }
+
+        if ($dep !== '' || $ret !== '') {
+            if ($dep !== '' && $nowMin < substr($dep, 0, 16)) return false;
+            if ($ret !== '' && $nowMin > substr($ret, 0, 16)) return false;
+            return true;
+        }
+        return true;
+    }
+
+    /** Horário local usado para comparar a programação das rotas (padrão: America/Bahia; ajustável por APP_TIMEZONE). */
+    private static function currentScheduleNow(): string {
+        $tzName = getenv('APP_TIMEZONE') ?: 'America/Bahia';
+        try { $tz = new DateTimeZone($tzName); } catch (Throwable $e) { $tz = new DateTimeZone('America/Sao_Paulo'); }
+        return (new DateTime('now', $tz))->format('Y-m-d H:i:s');
+    }
+
+    /**
+     * Retorna os motoristas com rota atual vigente (status ASSIGNED/IN_PROGRESS) conforme o horário.
+     *
+     * @return array<string, bool>
+     */
+    private static function driversWithActiveRoute(PDO $pdo, string $now, ?string $onlyDriverId = null): array {
+        $sql =
+            "SELECT DISTINCT u.id AS driver_id, r.id AS route_id, r.route_days, r.route_month,
+                    DATE_FORMAT(r.planned_departure_at, '%Y-%m-%d %H:%i') AS planned_departure_at,
+                    DATE_FORMAT(r.planned_return_at, '%Y-%m-%d %H:%i') AS planned_return_at
+               FROM users u
+               JOIN routes r ON (r.driver_id = u.id OR r.id = u.activity_route_id)
+              WHERE u.role = 'DRIVER'
+                AND r.status IN ('ASSIGNED','IN_PROGRESS')";
+        $params = [];
+        if ($onlyDriverId !== null) {
+            $sql .= ' AND u.id = ?';
+            $params[] = $onlyDriverId;
+        }
+        $st = $pdo->prepare($sql);
+        $st->execute($params);
+        $active = [];
+        foreach ($st->fetchAll() as $route) {
+            $did = (string)$route['driver_id'];
+            if (isset($active[$did])) continue;
+            if (self::routeScheduleActive($route, $now)) $active[$did] = true;
+        }
+        return $active;
+    }
+
+    /**
      * Status de atividade derivado:
      * - Férias/afastamento ou Folga => Ausente (não disponível);
      * - Impedido ou Suspenso => Bloqueado (motivo);
-     * - Conta ativa vinculada a rota vigente => Ocupado;
+     * - Conta ativa vinculada a rota vigente agora (escolhida ou marcada no calendário,
+     *   dentro dos dias/horários marcados) => Ocupado;
      * - Conta ativa em viagem sem rota vigente => Em Atividade;
-     * - Caso contrário => Livre.
+     * - Caso contrário (inclusive fora dos dias/horários marcados) => Livre.
      *
      * @return array{key: string, label: string}
      */
@@ -70,7 +154,6 @@ class DriverController {
                     ar.title AS activity_route_title,
                     av.plate AS assigned_plate, av.brand AS assigned_brand, av.model AS assigned_model,
                     (SELECT COUNT(*) FROM trips t WHERE t.driver_id = u.id AND t.status = 'ACTIVE') AS has_active_trip,
-                    (SELECT COUNT(*) FROM routes r WHERE r.status IN ('ASSIGNED','IN_PROGRESS') AND (r.driver_id = u.id OR r.id = u.activity_route_id)) AS has_current_route,
                     (SELECT COUNT(*) FROM fines f WHERE f.driver_id = u.id AND f.acknowledged_at IS NULL) AS pending_fines,
                     (SELECT h.reason FROM driver_status_history h WHERE h.driver_id = u.id ORDER BY h.created_at DESC, h.id DESC LIMIT 1) AS status_reason,
                     (SELECT DATE_FORMAT(h.start_date, '%Y-%m-%d %H:%i') FROM driver_status_history h WHERE h.driver_id = u.id ORDER BY h.created_at DESC, h.id DESC LIMIT 1) AS status_start_date,
@@ -82,12 +165,14 @@ class DriverController {
               WHERE u.role = 'DRIVER'
               ORDER BY FIELD(u.status,'PENDING','ACTIVE','INACTIVE'), u.created_at DESC"
         )->fetchAll();
+        $now = self::currentScheduleNow();
+        $activeRoutes = self::driversWithActiveRoute($pdo, $now);
         foreach ($rows as &$row) {
             $row['activity_label'] = self::activityLabel($row['activity_status'] ?? 'ATIVO');
             $state = self::activityState(
                 $row['activity_status'] ?? 'ATIVO',
                 ((int)($row['has_active_trip'] ?? 0)) > 0,
-                ((int)($row['has_current_route'] ?? 0)) > 0
+                isset($activeRoutes[(string)$row['id']])
             );
             $row['activity_state_key'] = $state['key'];
             $row['activity_state'] = $state['label'];
@@ -101,18 +186,19 @@ class DriverController {
         $pdo = Database::pdo();
         $st = $pdo->prepare(
             "SELECT u.id, u.name, u.email, u.status, u.activity_status,
-                    (SELECT COUNT(*) FROM trips t WHERE t.driver_id = u.id AND t.status = 'ACTIVE') AS has_active_trip,
-                    (SELECT COUNT(*) FROM routes r WHERE r.status IN ('ASSIGNED','IN_PROGRESS') AND (r.driver_id = u.id OR r.id = u.activity_route_id)) AS has_current_route
+                    (SELECT COUNT(*) FROM trips t WHERE t.driver_id = u.id AND t.status = 'ACTIVE') AS has_active_trip
                FROM users u WHERE u.id = ? AND u.role = 'DRIVER'"
         );
         $st->execute([$id]);
         $driver = $st->fetch();
         if (!$driver) { http_response_code(404); echo json_encode(['error' => 'Motorista não encontrado']); return; }
+        $now = self::currentScheduleNow();
+        $activeRoutes = self::driversWithActiveRoute($pdo, $now, $id);
         $driver['activity_label'] = self::activityLabel($driver['activity_status'] ?? 'ATIVO');
         $state = self::activityState(
             $driver['activity_status'] ?? 'ATIVO',
             ((int)($driver['has_active_trip'] ?? 0)) > 0,
-            ((int)($driver['has_current_route'] ?? 0)) > 0
+            isset($activeRoutes[(string)$driver['id']])
         );
         $driver['activity_state_key'] = $state['key'];
         $driver['activity_state'] = $state['label'];

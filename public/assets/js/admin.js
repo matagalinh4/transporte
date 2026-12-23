@@ -15,7 +15,7 @@
     FERIAS_AFASTAMENTO: 'Férias / afastamento', FOLGA: 'Folga'
   };
   const ACTIVITY_HELP = {
-    ATIVO: 'Conta ativa: o motorista fica Livre para receber rotas e iniciar viagens; com rota vigente vinculada aparece como Ocupado (ou Em Atividade em viagem sem rota vigente).',
+    ATIVO: 'Conta ativa: o motorista fica Livre para receber rotas e iniciar viagens; com rota vigente escolhida ou marcada no calendário (dentro dos dias e horários marcados) aparece como Ocupado (ou Em Atividade em viagem sem rota vigente).',
     IMPEDIDO: 'Conta impedida temporariamente (ex.: CNH vencida, documento irregular, restrição de saúde). Status de atividade: Bloqueado (Impedido). Informe motivo e prazo.',
     SUSPENSO: 'Conta suspensa (disciplinar/administrativa). Status de atividade: Bloqueado (Suspenso). Informe motivo, processo e prazo.',
     FERIAS_AFASTAMENTO: 'Férias ou afastamento temporário (atestado, licença). Status de atividade: Ausente (não disponível). Informe motivo e retorno/término.',
