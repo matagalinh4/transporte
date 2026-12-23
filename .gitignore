@@ -1,5 +1,23 @@
+# Segredos e credenciais locais (nunca versionar)
 config/config.php
 deploy/.env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.htpasswd
+
+# Uploads gerados em runtime
+public/uploads/*
+!public/uploads/.gitignore
+!public/uploads/.htaccess
+
+# Temporários e logs
 *.log
 *.swp
 swapfile

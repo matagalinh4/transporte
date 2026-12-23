@@ -380,6 +380,10 @@ node tests/integration.mjs
 - Transações com `SELECT ... FOR UPDATE` em check-in, checklists, inspeção e transições de estado.
 - Cabeçalhos de segurança na API (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `no-store`),
   erros internos sem vazamento de detalhes e validação de entrada em todos os cadastros.
+- Segredos fora do repositório: `config/config.php` e `deploy/.env` são ignorados pelo `.gitignore`
+  (assim como `.env*`, chaves privadas `*.pem/*.key/*.p12/*.pfx`, `id_rsa*`/`id_ed25519*`,
+  `.htpasswd` e uploads de `public/uploads`). `config/config.example.php` e `config/config.template.php`
+  contêm apenas marcadores; o instalador gera senhas e `jwt_secret` aleatórios na VPS.
 
 ## Próximas melhorias sugeridas
 
