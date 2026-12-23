@@ -27,7 +27,7 @@ class DriverController {
      * - com datas/horários manuais: entre a saída e o retorno previstos;
      * - sem programação definida: considera-se vigente (rota vinculada sem calendário/datas).
      */
-    private static function routeScheduleActive(array $route, string $now): bool {
+    public static function routeScheduleActive(array $route, string $now): bool {
         $today = substr($now, 0, 10);
         $nowMin = substr($now, 0, 16);
         $curTime = substr($now, 11, 5);
@@ -67,7 +67,7 @@ class DriverController {
     }
 
     /** Horário local usado para comparar a programação das rotas (padrão: America/Bahia; ajustável por APP_TIMEZONE). */
-    private static function currentScheduleNow(): string {
+    public static function currentScheduleNow(): string {
         $tzName = getenv('APP_TIMEZONE') ?: 'America/Bahia';
         try { $tz = new DateTimeZone($tzName); } catch (Throwable $e) { $tz = new DateTimeZone('America/Sao_Paulo'); }
         return (new DateTime('now', $tz))->format('Y-m-d H:i:s');

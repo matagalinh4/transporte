@@ -251,11 +251,11 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
   vinculados — e **Voltar à lista**). Cada cartão da lista também traz os botões **Atividade** e
   **Apagar** diretamente no quadrinho do carro (admin), respeitando o papel (revisor visualiza e envia
   para revisão, sem cadastrar/editar/apagar).
-  A **situação** e o antigo **status de atividade** foram mesclados em um único **Status do veículo**:
-  **Em Trânsito** (em rota, viagem ativa ou vinculado a uma rota ainda vigente — determinada/em
-  andamento), **Livre** (sem nenhuma vinculação), **Não disponível** (vinculado a motorista ou rota não
-  vigente, sem trânsito), **Em Revisão** (aguardando revisão), **Em Manutenção** (em manutenção) e
-  **Fora da Frota** (inativo).
+  A **situação** e o antigo **status de atividade** foram mesclados em um único **Status do veículo**,
+  ligado diretamente à rota: **Em Trânsito** quando o veículo está em viagem ativa ou marcado junto com
+  o motorista em uma rota vigente **agora** (respeitando os dias/horários marcados no calendário ou as
+  datas manuais, sem programação = vigente), **Livre** quando está fora de rota vigente, **Em Revisão**
+  (aguardando revisão), **Em Manutenção** (em manutenção) e **Fora da Frota** (inativo).
 - **Menu do usuário (Perfil / Sair)**: clicar no usuário atual no topo (painel ou área do motorista)
   abre um menu com **Perfil** e **Sair**. O Perfil permite **mudar a foto** (JPG/PNG/WEBP/GIF até
   5 MB, exibida no topo, sidebar e drawer), **corrigir dados** (nome, e-mail, telefone; motorista

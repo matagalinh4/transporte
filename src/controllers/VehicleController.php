@@ -1,22 +1,56 @@
 <?php
 class VehicleController {
     /**
-     * Status de atividade derivado do veículo:
+     * Status do veículo (situação + rota em um único status):
      * - Fora da Frota (inativo);
-     * - Em Trânsito (em rota, viagem ativa ou vinculado a rota vigente);
+     * - Em Trânsito (em rota, viagem ativa ou marcado junto com o motorista em rota vigente agora);
      * - Em Manutenção / Em Revisão (situação do veículo);
-     * - Não disponível (vinculado a motorista ou rota não vigente);
-     * - Livre (sem nenhuma vinculação).
+     * - Livre (fora de rota vigente).
      *
      * @return array{key: string, label: string}
      */
-    public static function activityState(string $status, bool $inTransit, bool $hasLinkage): array {
+    public static function activityState(string $status, bool $inTransit): array {
         if ($status === 'INACTIVE') return ['key' => 'FORA_DA_FROTA', 'label' => 'Fora da Frota'];
         if ($status === 'IN_ROUTE' || $inTransit) return ['key' => 'EM_TRANSITO', 'label' => 'Em Trânsito'];
         if ($status === 'MAINTENANCE') return ['key' => 'EM_MANUTENCAO', 'label' => 'Em Manutenção'];
         if ($status === 'AWAITING_REVISION') return ['key' => 'EM_REVISAO', 'label' => 'Em Revisão'];
-        if ($hasLinkage) return ['key' => 'NAO_DISPONIVEL', 'label' => 'Não disponível'];
         return ['key' => 'LIVRE', 'label' => 'Livre'];
+    }
+
+    /**
+     * Veículos em rota vigente agora: rota ASSIGNED/IN_PROGRESS cuja programação
+     * (dias/horários marcados no calendário ou datas manuais) está ativa neste momento,
+     * ligada diretamente ao veículo ou ao motorista vinculado a ele.
+     *
+     * @return array<string, bool>
+     */
+    private static function activeRouteVehicleIds(PDO $pdo, string $now): array {
+        $rows = $pdo->query(
+            "SELECT id, driver_id, vehicle_id, route_days, route_month,
+                    DATE_FORMAT(planned_departure_at, '%Y-%m-%d %H:%i') AS planned_departure_at,
+                    DATE_FORMAT(planned_return_at, '%Y-%m-%d %H:%i') AS planned_return_at
+               FROM routes
+              WHERE status IN ('ASSIGNED','IN_PROGRESS')"
+        )->fetchAll();
+        $activeRoutes = [];
+        $activeDrivers = [];
+        $vehicleIds = [];
+        foreach ($rows as $r) {
+            if (!DriverController::routeScheduleActive($r, $now)) continue;
+            $activeRoutes[(string)$r['id']] = true;
+            if (!empty($r['vehicle_id'])) $vehicleIds[(string)$r['vehicle_id']] = true;
+            if (!empty($r['driver_id'])) $activeDrivers[(string)$r['driver_id']] = true;
+        }
+        $drivers = $pdo->query("SELECT id, assigned_vehicle_id, activity_route_id FROM users WHERE role = 'DRIVER' AND assigned_vehicle_id IS NOT NULL")->fetchAll();
+        foreach ($drivers as $d) {
+            $did = (string)$d['id'];
+            $vid = (string)$d['assigned_vehicle_id'];
+            $actRoute = (string)($d['activity_route_id'] ?? '');
+            if (isset($activeDrivers[$did]) || ($actRoute !== '' && isset($activeRoutes[$actRoute]))) {
+                $vehicleIds[$vid] = true;
+            }
+        }
+        return $vehicleIds;
     }
 
     public static function list(): void {
@@ -40,12 +74,7 @@ class VehicleController {
                       WHERE u.assigned_vehicle_id = v.id LIMIT 1) AS assigned_driver_id,
                     (SELECT u.name FROM users u
                       WHERE u.assigned_vehicle_id = v.id LIMIT 1) AS assigned_driver_name,
-                    (SELECT COUNT(*) FROM trips t WHERE t.vehicle_id = v.id AND t.status = 'ACTIVE') AS has_active_trip,
-                    (SELECT COUNT(*) FROM routes r
-                      WHERE r.status IN ('ASSIGNED','IN_PROGRESS')
-                        AND (r.vehicle_id = v.id OR r.driver_id IN (SELECT u2.id FROM users u2 WHERE u2.assigned_vehicle_id = v.id))) AS has_current_route,
-                    (SELECT COUNT(*) FROM routes r
-                      WHERE r.vehicle_id = v.id AND r.status IN ('ASSIGNED','IN_PROGRESS','SUSPENDED')) AS has_vehicle_route
+                    (SELECT COUNT(*) FROM trips t WHERE t.vehicle_id = v.id AND t.status = 'ACTIVE') AS has_active_trip
                FROM vehicles v
               ORDER BY FIELD(v.status,'MAINTENANCE','AWAITING_REVISION','IN_ROUTE','AVAILABLE','INACTIVE'), v.plate"
         )->fetchAll();
@@ -63,11 +92,12 @@ class VehicleController {
             foreach ($rv as $r) { $reviewers[$r['vehicle_id']] = $r['name']; }
         } catch (Throwable $e) { /* sem inspeções ainda */ }
 
+        $now = DriverController::currentScheduleNow();
+        $activeVehicleIds = self::activeRouteVehicleIds($pdo, $now);
         foreach ($rows as &$row) {
             $row['last_reviewer'] = $reviewers[$row['id']] ?? null;
-            $inTransit = ((int)($row['has_active_trip'] ?? 0)) > 0 || ((int)($row['has_current_route'] ?? 0)) > 0;
-            $hasLinkage = $inTransit || !empty($row['assigned_driver_id']) || ((int)($row['has_vehicle_route'] ?? 0)) > 0;
-            $state = self::activityState((string)$row['status'], $inTransit, $hasLinkage);
+            $inTransit = ((int)($row['has_active_trip'] ?? 0)) > 0 || isset($activeVehicleIds[(string)$row['id']]);
+            $state = self::activityState((string)$row['status'], $inTransit);
             $row['activity_state_key'] = $state['key'];
             $row['activity_state'] = $state['label'];
         }
@@ -309,14 +339,8 @@ class VehicleController {
             if ($v['status'] !== 'AVAILABLE') { $pdo->rollBack(); http_response_code(409); echo json_encode(['error' => 'Só veículos disponíveis podem ser enviados para revisão']); return; }
             $active = $pdo->prepare("SELECT 1 FROM trips WHERE vehicle_id = ? AND status = 'ACTIVE'");
             $active->execute([$id]);
-            $route = $pdo->prepare(
-                "SELECT 1 FROM routes r
-                  WHERE r.status IN ('ASSIGNED','IN_PROGRESS')
-                    AND (r.vehicle_id = ? OR r.driver_id IN (SELECT u.id FROM users u WHERE u.assigned_vehicle_id = ?))
-                  LIMIT 1"
-            );
-            $route->execute([$id, $id]);
-            if ($active->fetch() || $route->fetch()) {
+            $activeVehicleIds = self::activeRouteVehicleIds($pdo, DriverController::currentScheduleNow());
+            if ($active->fetch() || isset($activeVehicleIds[$id])) {
                 $pdo->rollBack(); http_response_code(409);
                 echo json_encode(['error' => 'Veículo em trânsito não pode ser enviado para revisão']); return;
             }
