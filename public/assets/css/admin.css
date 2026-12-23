@@ -590,6 +590,26 @@ html.dark .veh-item .veh-item-ico { color: var(--accent); }
 .veh-item > .veh-chev { color: var(--muted); flex-shrink: 0; transition: transform var(--ease), color var(--ease); }
 .veh-item:hover > .veh-chev { color: var(--accent); transform: translateX(3px); }
 
+/* Calendário compacto da rota (mês inteiro) */
+.route-cal { max-width: 320px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 10px 11px 11px; box-shadow: var(--shadow-xs); }
+.route-cal-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.route-cal-head strong { flex: 1; text-align: center; font-size: 13px; font-weight: 750; letter-spacing: -.01em; }
+.route-cal-nav { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); font-size: 18px; line-height: 1; display: grid; place-items: center; }
+.route-cal-nav:hover { border-color: var(--accent); color: var(--accent); }
+.route-cal-picked { font-size: 10.5px; font-weight: 650; color: var(--muted); white-space: nowrap; }
+.route-cal-picked.on { color: var(--accent-strong); }
+html.dark .route-cal-picked.on { color: var(--accent); }
+.route-cal-week, .route-cal-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.route-cal-week span { font-size: 10px; font-weight: 750; color: var(--muted); padding-bottom: 3px; }
+.route-cal-day { height: 30px; border-radius: 7px; font-size: 11.5px; font-weight: 600; color: var(--ink-2); background: transparent; display: grid; place-items: center; }
+button.route-cal-day:hover { background: var(--accent-soft); color: var(--accent-strong); }
+.route-cal-day.empty { pointer-events: none; }
+.route-cal-day.marked { background: var(--accent); color: var(--accent-contrast); font-weight: 750; }
+.route-cal-foot { display: flex; align-items: center; gap: 8px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.occ-res-notes { font-size: 12.5px; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px; white-space: pre-line; }
+.occ-res-notes b { color: var(--ink); }
+.field label .req { color: var(--danger); font-weight: 750; }
+
 .veh-detail-modal { max-width: 560px; }
 .veh-detail-hero {
   position: relative; text-align: center; padding: 22px 18px 20px; margin-bottom: 14px;

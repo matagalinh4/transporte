@@ -7,8 +7,8 @@
 <title>Controle de Frota</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230c8a92'/%3E%3Cpath d='M14 40h5V22H11v18h3Zm4 0h10V22H18v18Zm22 0h4a2 2 0 0 0 2-2v-5l-6-6h-7v13h3m-1 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm10 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script>try{if(localStorage.getItem('fleet_theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
-<link rel="stylesheet" href="/assets/css/base.css?v=2.3.4">
-<link rel="stylesheet" href="/assets/css/admin.css?v=2.3.4">
+<link rel="stylesheet" href="/assets/css/base.css?v=2.3.5">
+<link rel="stylesheet" href="/assets/css/admin.css?v=2.3.5">
 </head>
 <body class="admin">
 
@@ -371,9 +371,9 @@
         <section id="routesView" class="view hidden">
           <div class="page-head">
             <div>
-              <div class="eyebrow">Determinação administrativa</div>
+              <div class="eyebrow">Vínculo administrativo</div>
               <h2>Rotas</h2>
-              <p class="section-note">Determine rotas para os motoristas ou crie rotas sem vínculo. Ao fazer check-in, o motorista assume a rota determinada mais antiga (primeiro as vinculadas a ele, depois as sem motorista).</p>
+              <p class="section-note">Vincule rotas aos motoristas ou crie rotas sem vínculo. Ao fazer check-in, o motorista assume a rota vinculada mais antiga (primeiro as vinculadas a ele, depois as sem motorista).</p>
             </div>
             <div class="page-actions">
               <span class="meta" id="routesCount"></span>
@@ -701,6 +701,25 @@
           <div class="field"><label for="rtReturnAt">Data e horário de retorno (opcional)</label><input id="rtReturnAt" type="datetime-local"></div>
         </div>
         <div class="field">
+          <label>Calendário — rota de um mês inteiro (opcional)</label>
+          <div class="route-cal" id="rtCalendar">
+            <div class="route-cal-head">
+              <button type="button" class="route-cal-nav" id="rtCalPrev" aria-label="Mês anterior">‹</button>
+              <strong id="rtCalTitle">—</strong>
+              <button type="button" class="route-cal-nav" id="rtCalNext" aria-label="Próximo mês">›</button>
+              <span class="route-cal-picked" id="rtCalPicked"></span>
+            </div>
+            <div class="route-cal-week"><span>D</span><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span>S</span></div>
+            <div class="route-cal-days" id="rtCalDays"></div>
+            <div class="route-cal-foot">
+              <button type="button" class="btn btn-secondary btn-sm" id="rtCalMonthBtn">Marcar mês inteiro</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="rtCalClearBtn">Limpar mês</button>
+            </div>
+          </div>
+          <input type="hidden" id="rtMonth">
+          <div class="field-hint">Escolha um mês no calendário para marcar a rota para o mês inteiro: a saída fica no dia 1º e a previsão de retorno no último dia do mês.</div>
+        </div>
+        <div class="field">
           <label for="rtNotes">Observações (opcional)</label>
           <textarea id="rtNotes" maxlength="500" placeholder="Instruções, contatos ou cuidados no trajeto…"></textarea>
         </div>
@@ -708,7 +727,7 @@
       </div>
       <div class="modal-foot">
         <button class="btn btn-secondary" id="rtCancel" type="button">Cancelar</button>
-        <button class="btn" id="rtSave" type="submit">Determinar rota</button>
+        <button class="btn" id="rtSave" type="submit">Salvar rota</button>
       </div>
     </form>
   </div>
@@ -746,6 +765,28 @@
     </form>
   </div>
 
+  <!-- ================= MODAL RESOLVER OCORRÊNCIA ================= -->
+  <div id="occResolveModal" class="overlay hidden">
+    <form class="modal" id="occResolveForm" novalidate>
+      <div class="modal-head">
+        <div><h3>Resolver ocorrência</h3><div class="sub" id="occResolveSub">Descreva a solução aplicada. O campo Observações é obrigatório.</div></div>
+        <button class="modal-close" id="occResolveClose" type="button" aria-label="Fechar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="occResolveNotes">Observações <span class="req">*</span></label>
+          <textarea id="occResolveNotes" maxlength="1000" placeholder="Ex.: Peça substituída e veículo liberado para uso." required></textarea>
+          <div class="field-hint">Obrigatório. Informe como a ocorrência foi resolvida (3 a 1000 caracteres).</div>
+        </div>
+        <div id="occResolveMsg" class="alert hidden" role="alert"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" id="occResolveCancel" type="button">Cancelar</button>
+        <button class="btn btn-success" id="occResolveSave" type="submit">Resolver ocorrência</button>
+      </div>
+    </form>
+  </div>
+
   <!-- ================= MODAL INSPEÇÃO ================= -->
   <div id="inspectModal" class="overlay hidden">
     <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="inspTitle">
@@ -767,7 +808,7 @@
 
   <div id="toastRoot" class="toast-container" aria-live="polite"></div>
 
-  <script src="/assets/js/core.js?v=2.3.4"></script>
-  <script src="/assets/js/admin.js?v=2.3.4"></script>
+  <script src="/assets/js/core.js?v=2.3.5"></script>
+  <script src="/assets/js/admin.js?v=2.3.5"></script>
 </body>
 </html>

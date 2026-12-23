@@ -28,6 +28,10 @@ class RouteController {
         $notes = isset($b['notes']) && trim((string)$b['notes']) !== '' ? trim((string)$b['notes']) : null;
         $routePath = isset($b['routePath']) && trim((string)$b['routePath']) !== '' ? trim((string)$b['routePath']) : null;
         $driverId = isset($b['driver_id']) && $b['driver_id'] !== '' && $b['driver_id'] !== null ? trim((string)$b['driver_id']) : null;
+        $routeMonth = isset($b['routeMonth']) && trim((string)$b['routeMonth']) !== '' ? trim((string)$b['routeMonth']) : null;
+        if ($routeMonth !== null && !preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $routeMonth)) {
+            return ['status' => 422, 'error' => 'Mês da rota inválido (use o formato AAAA-MM)'];
+        }
 
         $totalDistanceKm = null;
         if (isset($b['totalDistanceKm']) && $b['totalDistanceKm'] !== '' && $b['totalDistanceKm'] !== null) {
@@ -65,7 +69,7 @@ class RouteController {
         return ['data' => [
             'title' => $title, 'origin' => $origin, 'destination' => $destination,
             'notes' => $notes, 'routePath' => $routePath, 'driverId' => $driverId,
-            'totalDistanceKm' => $totalDistanceKm,
+            'totalDistanceKm' => $totalDistanceKm, 'routeMonth' => $routeMonth,
             'plannedDepartureAt' => $plannedDep['value'], 'plannedReturnAt' => $plannedRet['value'],
         ]];
     }
@@ -78,11 +82,11 @@ class RouteController {
         $pdo = Database::pdo();
         $id = Database::uuid();
         $pdo->prepare(
-            'INSERT INTO routes (id, title, origin, destination, notes, route_path, total_distance_km, planned_departure_at, planned_return_at, driver_id, assigned_by_id, status)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
+            'INSERT INTO routes (id, title, origin, destination, notes, route_path, total_distance_km, route_month, planned_departure_at, planned_return_at, driver_id, assigned_by_id, status)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
         )->execute([
             $id, $d['title'], $d['origin'], $d['destination'], $d['notes'], $d['routePath'],
-            $d['totalDistanceKm'], $d['plannedDepartureAt'], $d['plannedReturnAt'],
+            $d['totalDistanceKm'], $d['routeMonth'], $d['plannedDepartureAt'], $d['plannedReturnAt'],
             $d['driverId'], $u['sub'], 'ASSIGNED',
         ]);
         http_response_code(201);
@@ -103,15 +107,15 @@ class RouteController {
             if (!$route) { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Rota não encontrada']); return; }
             if (!in_array($route['status'], ['ASSIGNED', 'SUSPENDED'], true)) {
                 $pdo->rollBack(); http_response_code(409);
-                echo json_encode(['error' => 'Só é possível editar rotas determinadas ou suspensas']); return;
+                echo json_encode(['error' => 'Só é possível editar rotas vinculadas ou suspensas']); return;
             }
             $pdo->prepare(
                 'UPDATE routes
-                    SET title = ?, origin = ?, destination = ?, notes = ?, total_distance_km = ?,
+                    SET title = ?, origin = ?, destination = ?, notes = ?, total_distance_km = ?, route_month = ?,
                         planned_departure_at = ?, planned_return_at = ?, driver_id = ?
                   WHERE id = ?'
             )->execute([
-                $d['title'], $d['origin'], $d['destination'], $d['notes'], $d['totalDistanceKm'],
+                $d['title'], $d['origin'], $d['destination'], $d['notes'], $d['totalDistanceKm'], $d['routeMonth'],
                 $d['plannedDepartureAt'], $d['plannedReturnAt'], $d['driverId'], $id,
             ]);
             $oldDriver = $route['driver_id'] ?? null;
@@ -182,7 +186,7 @@ class RouteController {
         $pdo = Database::pdo();
         $rows = $pdo->query(
             "SELECT r.id, r.title, r.origin, r.destination, r.notes, r.route_path,
-                    r.total_distance_km,
+                    r.total_distance_km, r.route_month,
                     DATE_FORMAT(r.planned_departure_at, '%Y-%m-%d %H:%i') AS planned_departure_at,
                     DATE_FORMAT(r.planned_return_at, '%Y-%m-%d %H:%i') AS planned_return_at,
                     TIME_FORMAT(r.departure_time, '%H:%i') AS departure_time,
@@ -204,7 +208,7 @@ class RouteController {
         $pdo = Database::pdo();
         $st = $pdo->prepare(
             "SELECT r.id, r.title, r.origin, r.destination, r.notes, r.route_path,
-                    r.total_distance_km,
+                    r.total_distance_km, r.route_month,
                     DATE_FORMAT(r.planned_departure_at, '%Y-%m-%d %H:%i') AS planned_departure_at,
                     DATE_FORMAT(r.planned_return_at, '%Y-%m-%d %H:%i') AS planned_return_at,
                     TIME_FORMAT(r.departure_time, '%H:%i') AS departure_time,

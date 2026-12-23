@@ -25,7 +25,7 @@
   const VST = { AVAILABLE: 'Disponível', IN_ROUTE: 'Em rota', MAINTENANCE: 'Manutenção', AWAITING_REVISION: 'Aguard. revisão', INACTIVE: 'Inativo' };
   const TST = { ACTIVE: 'Em andamento', COMPLETED: 'Concluída', ABORTED: 'Abortada' };
   const TAB_TITLES = { fleet: 'Dashboard', vehicles: 'Veículos', drivers: 'Motoristas', reviewers: 'Revisores', maint: 'Manutenção', routes: 'Rotas', occurrences: 'Ocorrências', reports: 'Relatórios' };
-  const ROUTE_STATUS = { ASSIGNED: 'Determinada', IN_PROGRESS: 'Em andamento', COMPLETED: 'Concluída', CANCELED: 'Cancelada', SUSPENDED: 'Suspensa' };
+  const ROUTE_STATUS = { ASSIGNED: 'Vinculada', IN_PROGRESS: 'Em andamento', COMPLETED: 'Concluída', CANCELED: 'Cancelada', SUSPENDED: 'Suspensa' };
   const OCC_STATUS = { OPEN: 'Aberta', RESOLVED: 'Resolvida' };
   const ROLE_INTENT = {
     ADMIN: { label: 'Área Administrativa', icon: 'chart', sub: 'Acesso restrito ao administrador.' },
@@ -72,6 +72,7 @@
     fineDriverId: null,
     statusDrivers: [], statusDriverId: null,
     activityDrivers: [], activityVehicles: [], activityRoutes: [], activityDriverId: null, activityPreferredVehicleId: null,
+    resolveOccurrenceId: null,
     reportsInited: false, activeReport: 'summary', entityCache: {},
     pollTimer: null, refreshing: false
   };
@@ -153,7 +154,7 @@
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     F.stopRefreshLoop();
     F.clearSession();
-    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal'), $('activityModal'), $('vehDetailModal') ].forEach((m) => F.closeOverlay(m));
+    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal'), $('activityModal'), $('vehDetailModal'), $('occResolveModal') ].forEach((m) => F.closeOverlay(m));
     state.user = null; state.role = ''; state.vehicles = []; state.fleetLoaded = false;
     state.vehVehicles = []; state.vehLoaded = false; state.vehDetailId = null;
     state.queue = []; state.queueLoaded = false; state.drivers = []; state.driversLoaded = false;
@@ -173,7 +174,7 @@
     const inApp = !$('appView').classList.contains('hidden');
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     state.user = null; state.role = '';
-    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal'), $('activityModal'), $('vehDetailModal') ].forEach((m) => F.closeOverlay(m));
+    [ $('vehicleModal'), $('userModal'), $('inspectModal'), $('routeModal'), $('fineModal'), $('statusModal'), $('activityModal'), $('vehDetailModal'), $('occResolveModal') ].forEach((m) => F.closeOverlay(m));
     closeSidebar();
     $('appView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
@@ -1221,6 +1222,16 @@
     if (badge) { badge.textContent = pending; badge.classList.toggle('hidden', !pending); }
   }
 
+  const ROUTE_MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  function routeMonthLabel(ym) {
+    const m = String(ym || '').match(/^(\d{4})-(\d{2})$/);
+    if (!m) return '';
+    const idx = Number(m[2]) - 1;
+    if (idx < 0 || idx > 11) return '';
+    const name = ROUTE_MONTHS[idx];
+    return name.charAt(0).toUpperCase() + name.slice(1) + ' de ' + m[1];
+  }
+
   function routeDriverText(r) {
     return r.driver_id && r.driver_name ? esc(r.driver_name) : 'Sem motorista';
   }
@@ -1229,7 +1240,7 @@
     const list = state.routes;
     $('routesCount').textContent = list.length ? list.length + (list.length === 1 ? ' rota' : ' rotas') : '';
     if (!list.length) {
-      $('routes').innerHTML = emptyState('route', 'Nenhuma rota determinada', 'Use “Nova rota” para determinar uma rota a um motorista ou criar uma rota sem vínculo. No check-in o motorista assume a rota determinada mais antiga.');
+      $('routes').innerHTML = emptyState('route', 'Nenhuma rota vinculada', 'Use “Nova rota” para criar uma rota e vincular a um motorista ou deixá-la sem vínculo. No check-in o motorista assume a rota vinculada mais antiga.');
       return;
     }
     $('routes').innerHTML = '<div class="route-list">' + list.map((r) => {
@@ -1254,9 +1265,10 @@
           '<span>' + icon('user') + ' Motorista: <b>' + routeDriverText(r) + '</b></span>' +
           (r.plate ? '<span>' + icon('truck') + ' Veículo: <b>' + esc(r.plate) + '</b></span>' : '') +
           (r.total_distance_km != null ? '<span>' + icon('gauge') + ' Percurso total: <b>' + esc(F.fmtKmExact(r.total_distance_km)) + '</b></span>' : '') +
-          ((r.planned_departure_at || r.departure_time) ? '<span>' + icon('clock') + ' Saída prevista: <b>' + esc(r.planned_departure_at ? F.fmtDateTime(r.planned_departure_at) : r.departure_time) + '</b></span>' : '') +
-          ((r.planned_return_at || r.return_time) ? '<span>' + icon('clock') + ' Retorno previsto: <b>' + esc(r.planned_return_at ? F.fmtDateTime(r.planned_return_at) : r.return_time) + '</b></span>' : '') +
-          '<span>' + icon('calendar') + ' Determinada em ' + esc(F.fmtDateTime(r.created_at)) + '</span>' +
+          (r.route_month ? '<span>' + icon('calendar') + ' Mês inteiro: <b>' + esc(routeMonthLabel(r.route_month) || r.route_month) + '</b></span>' : '') +
+          (!r.route_month && (r.planned_departure_at || r.departure_time) ? '<span>' + icon('clock') + ' Saída prevista: <b>' + esc(r.planned_departure_at ? F.fmtDateTime(r.planned_departure_at) : r.departure_time) + '</b></span>' : '') +
+          (!r.route_month && (r.planned_return_at || r.return_time) ? '<span>' + icon('clock') + ' Retorno previsto: <b>' + esc(r.planned_return_at ? F.fmtDateTime(r.planned_return_at) : r.return_time) + '</b></span>' : '') +
+          '<span>' + icon('calendar') + ' Vinculada em ' + esc(F.fmtDateTime(r.created_at)) + '</span>' +
           (r.started_at ? '<span>' + icon('clock') + ' Iniciada em ' + esc(F.fmtDateTime(r.started_at)) + '</span>' : '') +
           (r.completed_at ? '<span>' + icon('check-circle') + ' Concluída em ' + esc(F.fmtDateTime(r.completed_at)) + '</span>' : '') +
         '</div>' +
@@ -1271,6 +1283,74 @@
     return m ? m[1] + 'T' + m[2] : '';
   }
 
+  let routeCalView = null;
+  function routeMonthOfDate(v) {
+    const m = String(v || '').match(/^(\d{4})-(\d{2})/);
+    return m ? m[1] + '-' + m[2] : '';
+  }
+  function renderRouteCalendar() {
+    const daysEl = $('rtCalDays');
+    if (!daysEl) return;
+    if (!routeCalView || !routeCalView.year) {
+      const base = $('rtMonth').value || routeMonthOfDate($('rtDepartureAt').value) || new Date().toISOString().slice(0, 7);
+      const [by, bm] = base.split('-').map(Number);
+      routeCalView = { year: by, month: bm || (new Date().getMonth() + 1) };
+    }
+    const y = routeCalView.year, m = routeCalView.month;
+    const curYm = y + '-' + String(m).padStart(2, '0');
+    const picked = $('rtMonth').value || '';
+    $('rtCalTitle').textContent = routeMonthLabel(curYm);
+    const pickedEl = $('rtCalPicked');
+    pickedEl.textContent = picked ? (picked === curYm ? 'Mês inteiro marcado' : 'Mês marcado: ' + routeMonthLabel(picked)) : '';
+    pickedEl.classList.toggle('on', !!picked && picked === curYm);
+    const firstDay = new Date(y, m - 1, 1).getDay();
+    const daysInMonth = new Date(y, m, 0).getDate();
+    const marked = picked === curYm;
+    let html = '';
+    for (let i = 0; i < firstDay; i++) html += '<span class="route-cal-day empty" aria-hidden="true"></span>';
+    for (let d = 1; d <= daysInMonth; d++) {
+      html += '<button type="button" class="route-cal-day' + (marked ? ' marked' : '') + '" data-day="' + d + '" title="Marcar mês inteiro: ' + esc(routeMonthLabel(curYm)) + '">' + d + '</button>';
+    }
+    daysEl.innerHTML = html;
+  }
+  function shiftRouteCalendar(delta) {
+    if (!routeCalView || !routeCalView.year) {
+      const base = $('rtMonth').value || routeMonthOfDate($('rtDepartureAt').value) || new Date().toISOString().slice(0, 7);
+      const [by, bm] = base.split('-').map(Number);
+      routeCalView = { year: by, month: bm || (new Date().getMonth() + 1) };
+    }
+    let m = routeCalView.month + delta, y = routeCalView.year;
+    if (m < 1) { m = 12; y -= 1; } else if (m > 12) { m = 1; y += 1; }
+    routeCalView = { year: y, month: m };
+    renderRouteCalendar();
+  }
+  function markRouteMonth(ym) {
+    const m = String(ym || '').match(/^(\d{4})-(\d{2})$/);
+    if (!m) return;
+    const y = Number(m[1]), mo = Number(m[2]);
+    const lastDay = new Date(y, mo, 0).getDate();
+    const lastStr = String(lastDay).padStart(2, '0');
+    $('rtMonth').value = m[1] + '-' + m[2];
+    $('rtDepartureAt').value = m[1] + '-' + m[2] + '-01T00:00';
+    $('rtReturnAt').value = m[1] + '-' + m[2] + '-' + lastStr + 'T23:59';
+    routeCalView = { year: y, month: mo };
+    renderRouteCalendar();
+  }
+  function clearRouteMonth() {
+    $('rtMonth').value = '';
+    $('rtDepartureAt').value = '';
+    $('rtReturnAt').value = '';
+    renderRouteCalendar();
+  }
+  function currentRouteCalMonth() {
+    if (!routeCalView || !routeCalView.year) {
+      const base = $('rtMonth').value || routeMonthOfDate($('rtDepartureAt').value) || new Date().toISOString().slice(0, 7);
+      const [by, bm] = base.split('-').map(Number);
+      routeCalView = { year: by, month: bm || (new Date().getMonth() + 1) };
+    }
+    return routeCalView.year + '-' + String(routeCalView.month).padStart(2, '0');
+  }
+
   async function openRouteModal(route) {
     const editing = !!route;
     state.routeEditingId = editing ? route.id : null;
@@ -1280,13 +1360,16 @@
     $('rtSub').textContent = editing
       ? 'Altere os dados da rota e o motorista vinculado (ou deixe sem motorista).'
       : 'Vincule a rota a um motorista ou deixe sem vínculo para ser assumida no check-in.';
-    $('rtSave').textContent = editing ? 'Salvar alterações' : 'Determinar rota';
+    $('rtSave').textContent = editing ? 'Salvar alterações' : 'Salvar rota';
     $('rtTitle').value = editing ? (route.title || '') : '';
     $('rtOrigin').value = editing ? (route.origin || '') : '';
     $('rtDestination').value = editing ? (route.destination || '') : '';
     $('rtTotalKm').value = editing && route.total_distance_km != null ? Number(route.total_distance_km) : '';
     $('rtDepartureAt').value = editing ? routeDateInput(route.planned_departure_at) : '';
     $('rtReturnAt').value = editing ? routeDateInput(route.planned_return_at) : '';
+    $('rtMonth').value = editing && route.route_month ? route.route_month : '';
+    routeCalView = null;
+    renderRouteCalendar();
     $('rtNotes').value = editing ? (route.notes || '') : '';
     const currentDriverId = editing && route.driver_id ? route.driver_id : '';
     $('rtDriver').innerHTML = '<option value="">Sem motorista vinculado</option><option value="">Carregando motoristas…</option>';
@@ -1322,6 +1405,7 @@
     const totalKmRaw = ($('rtTotalKm').value || '').trim();
     const plannedDepartureAt = $('rtDepartureAt').value || null;
     const plannedReturnAt = $('rtReturnAt').value || null;
+    const routeMonth = $('rtMonth').value || null;
     const notes = $('rtNotes').value.trim();
     if (title.length < 2) { showAlert(msg, 'Informe um título para a rota.'); return; }
     if (origin.length < 2) { showAlert(msg, 'Informe a origem da rota.'); return; }
@@ -1340,17 +1424,17 @@
       method: editingId ? 'PATCH' : 'POST',
       body: {
         driver_id: driverId, title, origin, destination,
-        totalDistanceKm,
+        totalDistanceKm, routeMonth,
         plannedDepartureAt, plannedReturnAt,
         notes: notes || null
       }
     });
     setLoading($('rtSave'), false);
     if (r.status === 401) return;
-    if (!r.ok) { showAlert(msg, r.data.error || (editingId ? 'Erro ao atualizar rota.' : 'Erro ao determinar rota.')); return; }
+    if (!r.ok) { showAlert(msg, r.data.error || (editingId ? 'Erro ao atualizar rota.' : 'Erro ao salvar rota.')); return; }
     closeRouteModal();
     if (editingId) toast('Rota atualizada.', 'success');
-    else if (driverId) toast('Rota determinada e vinculada ao motorista.', 'success');
+    else if (driverId) toast('Rota vinculada ao motorista.', 'success');
     else toast('Rota criada sem motorista vinculado.', 'success');
     loadRoutes(true);
   }
@@ -1363,7 +1447,7 @@
       title: suspending ? 'Suspender rota' : 'Reativar rota',
       message: suspending
         ? 'Suspender a rota “' + route.title + '”? Ela não será assumida no check-in enquanto estiver suspensa.'
-        : 'Reativar a rota “' + route.title + '”? Ela volta a ficar determinada para check-in.',
+        : 'Reativar a rota “' + route.title + '”? Ela volta a ficar vinculada para check-in.',
       confirmText: suspending ? 'Suspender' : 'Reativar'
     });
     if (!ok) return;
@@ -1755,28 +1839,53 @@
       const footInfo = o.status === 'RESOLVED' && o.resolved_at
         ? 'Resolvida em ' + F.fmtDateTime(o.resolved_at) + (o.resolved_by_name ? ' por ' + o.resolved_by_name : '')
         : (o.media && o.media.length ? o.media.length + ' arquivo(s) anexado(s)' : 'Sem mídia anexada');
+      const resNotes = o.status === 'RESOLVED' && o.resolution_notes
+        ? '<div class="occ-res-notes"><b>Observações:</b> ' + esc(o.resolution_notes) + '</div>' : '';
       return '<article class="occ-card">' +
         '<div class="occ-head"><div class="occ-who"><span class="avatar">' + esc(F.initials(o.reporter_name)) + '</span><div>' +
           '<strong>' + esc(o.reporter_name) + ' <span class="muted" style="font-weight:500">· ' + esc(F.roleLabel(o.reporter_role)) + '</span></strong>' +
           '<span>' + esc(o.plate) + ' · ' + esc(((o.brand || '') + ' ' + (o.model || '')).trim()) + ' · ' + esc(F.fmtDateTime(o.created_at)) + '</span>' +
         '</div></div><span class="badge ' + esc(o.status) + '">' + esc(OCC_STATUS[o.status] || o.status) + '</span></div>' +
-        '<div class="occ-desc">' + esc(o.description) + '</div>' + media +
+        '<div class="occ-desc">' + esc(o.description) + '</div>' + media + resNotes +
         '<div class="occ-foot"><span>' + esc(footInfo) + '</span>' +
           (o.status === 'OPEN' ? '<button class="btn btn-success btn-sm" type="button" data-occ-action="resolve" data-id="' + esc(o.id) + '">' + icon('check', 'i-sm') + ' Marcar como resolvida</button>' : '') +
         '</div></article>';
     }).join('') + '</div>';
   }
 
-  async function resolveOccurrence(id) {
-    const ok = await confirmDialog({
-      title: 'Resolver ocorrência',
-      message: 'Marcar esta ocorrência como resolvida?',
-      confirmText: 'Marcar como resolvida'
-    });
-    if (!ok) return;
-    const r = await api('/occurrences/' + id + '/resolve', { method: 'PATCH' });
+  function openOccurrenceResolveModal(id) {
+    const o = state.occurrences.find((x) => x.id === id);
+    if (!o) return;
+    state.resolveOccurrenceId = id;
+    hideAlert($('occResolveMsg'));
+    $('occResolveNotes').value = '';
+    $('occResolveSub').textContent = 'Descreva a solução aplicada para a ocorrência de ' + o.plate + '. O campo Observações é obrigatório.';
+    F.openOverlay($('occResolveModal'));
+    setTimeout(() => { try { $('occResolveNotes').focus(); } catch (e) {} }, 60);
+  }
+  function closeOccurrenceResolveModal() {
+    state.resolveOccurrenceId = null;
+    F.closeOverlay($('occResolveModal'));
+  }
+  async function saveOccurrenceResolve(e) {
+    if (e) e.preventDefault();
+    const msg = $('occResolveMsg');
+    hideAlert(msg);
+    const id = state.resolveOccurrenceId;
+    if (!id) return;
+    const notes = $('occResolveNotes').value.trim();
+    if (notes.length < 3) {
+      showAlert(msg, 'Informe as observações da resolução (obrigatório, mínimo 3 caracteres).');
+      $('occResolveNotes').focus();
+      return;
+    }
+    const btn = $('occResolveSave');
+    setLoading(btn, true);
+    const r = await api('/occurrences/' + id + '/resolve', { method: 'PATCH', body: { notes } });
+    setLoading(btn, false);
     if (r.status === 401) return;
-    if (!r.ok) return toast(r.data.error || 'Erro ao resolver ocorrência.', 'error');
+    if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao resolver ocorrência.'); return; }
+    closeOccurrenceResolveModal();
     toast('Ocorrência marcada como resolvida.', 'success');
     loadOccurrences(true);
   }
@@ -2386,6 +2495,14 @@
     $('rtClose').addEventListener('click', closeRouteModal);
     $('rtCancel').addEventListener('click', closeRouteModal);
     $('routeForm').addEventListener('submit', saveRoute);
+    $('rtCalPrev').addEventListener('click', () => shiftRouteCalendar(-1));
+    $('rtCalNext').addEventListener('click', () => shiftRouteCalendar(1));
+    $('rtCalMonthBtn').addEventListener('click', () => markRouteMonth(currentRouteCalMonth()));
+    $('rtCalClearBtn').addEventListener('click', clearRouteMonth);
+    $('rtCalDays').addEventListener('click', (e) => {
+      const day = e.target.closest('.route-cal-day[data-day]');
+      if (day) markRouteMonth(currentRouteCalMonth());
+    });
 
     // multas
     $('fineModal').addEventListener('click', (e) => { if (e.target === $('fineModal')) closeFineModal(); });
@@ -2398,8 +2515,13 @@
     $('refreshOccBtn').addEventListener('click', () => loadOccurrences());
     $('occurrences').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-occ-action="resolve"]');
-      if (btn) resolveOccurrence(btn.getAttribute('data-id'));
+      if (btn) openOccurrenceResolveModal(btn.getAttribute('data-id'));
     });
+    $('occResolveModal').addEventListener('click', (e) => { if (e.target === $('occResolveModal')) closeOccurrenceResolveModal(); });
+    $('occResolveModal').addEventListener('overlay-close', closeOccurrenceResolveModal);
+    $('occResolveClose').addEventListener('click', closeOccurrenceResolveModal);
+    $('occResolveCancel').addEventListener('click', closeOccurrenceResolveModal);
+    $('occResolveForm').addEventListener('submit', saveOccurrenceResolve);
 
     // relatórios
     $('repChips').addEventListener('click', (e) => {

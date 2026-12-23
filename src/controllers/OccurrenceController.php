@@ -33,7 +33,7 @@ class OccurrenceController {
             $where[] = 'o.vehicle_id = ?';
             $params[] = $vehicleId;
         }
-        $sql = "SELECT o.id, o.vehicle_id, o.trip_id, o.description, o.status, o.created_at, o.resolved_at,
+        $sql = "SELECT o.id, o.vehicle_id, o.trip_id, o.description, o.status, o.created_at, o.resolved_at, o.resolution_notes,
                        v.plate, v.brand, v.model,
                        u.name AS reporter_name, u.role AS reporter_role,
                        ru.name AS resolved_by_name
@@ -52,7 +52,7 @@ class OccurrenceController {
 
     public static function forVehicle(PDO $pdo, string $vehicleId): array {
         $st = $pdo->prepare(
-            "SELECT o.id, o.vehicle_id, o.trip_id, o.description, o.status, o.created_at, o.resolved_at,
+            "SELECT o.id, o.vehicle_id, o.trip_id, o.description, o.status, o.created_at, o.resolved_at, o.resolution_notes,
                     v.plate, v.brand, v.model,
                     u.name AS reporter_name, u.role AS reporter_role,
                     ru.name AS resolved_by_name
@@ -228,18 +228,22 @@ class OccurrenceController {
         }
     }
 
-    public static function resolve(string $id): void {
+    public static function resolve(string $id, array $b = []): void {
         $u = Auth::requireRole('ADMIN', 'REVIEWER');
+        $notes = trim((string)($b['notes'] ?? ''));
+        if (!Validate::text($notes, 3, 1000)) {
+            http_response_code(422); echo json_encode(['error' => 'Informe as observações da resolução (obrigatório, 3 a 1000 caracteres)']); return;
+        }
         $pdo = Database::pdo();
         $st = $pdo->prepare('SELECT id, status FROM occurrences WHERE id = ?');
         $st->execute([$id]);
         $occ = $st->fetch();
         if (!$occ) { http_response_code(404); echo json_encode(['error' => 'Ocorrência não encontrada']); return; }
         if ($occ['status'] === 'OPEN') {
-            $pdo->prepare("UPDATE occurrences SET status = 'RESOLVED', resolved_by_id = ?, resolved_at = NOW() WHERE id = ?")
-                ->execute([$u['sub'], $id]);
+            $pdo->prepare("UPDATE occurrences SET status = 'RESOLVED', resolved_by_id = ?, resolved_at = NOW(), resolution_notes = ? WHERE id = ?")
+                ->execute([$u['sub'], $notes, $id]);
         }
-        echo json_encode(['id' => $id, 'status' => 'RESOLVED']);
+        echo json_encode(['id' => $id, 'status' => 'RESOLVED', 'resolution_notes' => $notes]);
     }
 
     private static function normalizeFiles(mixed $raw): array {

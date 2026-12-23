@@ -64,7 +64,9 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 │   ├── 007_profile_photo.sql       # Foto de perfil (avatar) do usuário
 │   ├── 008_driver_activity.sql     # Status da conta (5 opções), data/hora e vínculo motorista x veículo
 │   ├── 009_routes_optional_driver_suspend.sql # Rota sem motorista e status SUSPENDED
-│   └── 010_driver_activity_route.sql # Atividade com rota criada, saída e previsão de retorno
+│   ├── 010_driver_activity_route.sql # Atividade com rota criada, saída e previsão de retorno
+│   ├── 011_route_month.sql          # Rota de um mês inteiro (route_month AAAA-MM)
+│   └── 012_occurrence_resolution_notes.sql # Observações obrigatórias na resolução de ocorrência
 ├── schema.sql                  # Esquema completo (inclui inspections e índices)
 ├── dev-router.php              # Roteador para o servidor embutido do PHP
 ├── setup-wsl.sh / start-wsl.sh # Instalação/execução local em Ubuntu/WSL
@@ -90,7 +92,10 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 - **Ocorrências com mídia**: motorista (no detalhe do veículo, checklist ou em rota) e revisor (na
   inspeção) relatam problemas com descrição + até 4 arquivos (fotos até 8 MB: JPG/PNG/WEBP/GIF;
   vídeos curtos até 30 MB: MP4/WEBM/MOV). O administrativo/revisor acompanha na aba **Ocorrências**
-  e marca como resolvida; os arquivos ficam em `public/uploads` (nomes UUID, PHP bloqueado).
+  e marca como resolvida pela janela **Resolver ocorrência**, que exige o campo **Observações**
+  (obrigatório, 3 a 1000 caracteres) descrevendo a solução aplicada; as observações ficam salvas e
+  aparecem no cartão da ocorrência resolvida. Os arquivos ficam em `public/uploads` (nomes UUID, PHP
+  bloqueado).
 - **Alerta de CNH**: validade da CNH no cadastro do motorista; o motorista vê aviso quando vence em
   até 30 dias ou está vencida; a lista de motoristas destaca a situação.
 - **Alerta de multas**: o administrativo registra multa (data, hora, local, descrição e valor
@@ -123,9 +128,14 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 - **Panorama em tempo real** (dashboard): motorista em movimento (com base na velocidade/deslocamento
   das localizações recentes), motorista com o carro parado, motoristas sem carro e carros sem
   motorista (disponíveis), com nomes/placas.
-- **Rotas determinadas pelo administrativo**: aba **Rotas** → “Nova rota” cria a rota com
+- **Rotas vinculadas pelo administrativo**: aba **Rotas** → “Nova rota” cria a rota com
   título, origem, destino e, **opcionalmente**, motorista ativo (a rota pode ficar **sem motorista
   vinculado**), **Percurso Total (Km)**, **Dia e horário de saída** e **Data e horário de retorno**.
+  O status da rota determinada aparece como **Vinculada** (e “Vinculada em” na data de criação).
+  A janela de rota (Nova/Editar) traz um **pequeno calendário** com navegação de meses e a opção
+  **“Marcar mês inteiro”** (também ao clicar em um dia): a rota fica marcada para o mês escolhido
+  (`route_month`), com saída no dia 1º às 00:00 e previsão de retorno no último dia do mês às 23:59,
+  exibindo **“Mês inteiro: <Mês de AAAA>”** no cartão da rota.
   Cada rota exibe os botões **Editar**, **Suspender** (ou **Reativar**, quando suspensa) e **Apagar**
   (sempre na última posição; rotas em andamento não podem ser apagadas). O motorista vê na área dele
   a rota vinculada a ele com percurso total e data/hora previstas; ao fazer check-in, assume a rota
@@ -184,13 +194,13 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 | PATCH | `/checklists/{id}/validate` | REVIEWER | Aprovar/reprovar checklist |
 | PATCH | `/vehicles/{id}/release` | REVIEWER | Registra inspeção e libera (ou mantém bloqueado) |
 | GET/POST | `/occurrences` | ADMIN, REVIEWER / DRIVER, REVIEWER | Lista ocorrências abertas/resolvidas; cria ocorrência (`multipart/form-data`: `vehicleId`, `tripId?`, `description`, `media[]`) |
-| PATCH | `/occurrences/{id}/resolve` | ADMIN, REVIEWER | Marca ocorrência como resolvida |
+| PATCH | `/occurrences/{id}/resolve` | ADMIN, REVIEWER | Marca ocorrência como resolvida; exige `notes` (Observações obrigatórias, 3 a 1000 caracteres) |
 | GET/POST | `/fines` | DRIVER, ADMIN / ADMIN | Motorista lista as próprias multas; admin lista/registra (`driver_id`, `date`, `time`, `location`, `description`, `amount?`) |
 | PATCH | `/fines/{id}/acknowledge` | DRIVER | Motorista confirma ciência da multa |
-| GET/POST | `/routes` | ADMIN, REVIEWER / ADMIN | Lista rotas; cria rota determinada (`title`, `origin`, `destination`; opcionais: `driver_id` (vazio/null = sem motorista), `totalDistanceKm`, `plannedDepartureAt`, `plannedReturnAt` (data/hora), `notes`) |
-| PATCH/DELETE | `/routes/{id}` | ADMIN | Edita os dados da rota determinada ou suspensa; `DELETE` apaga a rota (exceto em andamento) |
-| PATCH | `/routes/{id}/suspend` | ADMIN | Alterna a rota entre determinada e suspensa |
-| GET | `/routes/my` | DRIVER | Rotas determinadas pendentes do motorista |
+| GET/POST | `/routes` | ADMIN, REVIEWER / ADMIN | Lista rotas; cria rota vinculada (`title`, `origin`, `destination`; opcionais: `driver_id` (vazio/null = sem motorista), `totalDistanceKm`, `routeMonth` (AAAA-MM = rota de um mês inteiro), `plannedDepartureAt`, `plannedReturnAt` (data/hora), `notes`) |
+| PATCH/DELETE | `/routes/{id}` | ADMIN | Edita os dados da rota vinculada ou suspensa (inclui `routeMonth`); `DELETE` apaga a rota (exceto em andamento) |
+| PATCH | `/routes/{id}/suspend` | ADMIN | Alterna a rota entre vinculada e suspensa |
+| GET | `/routes/my` | DRIVER | Rotas vinculadas pendentes do motorista |
 | PATCH | `/routes/{id}/cancel` | ADMIN | Cancela rota ainda não iniciada (mantido por compatibilidade) |
 | GET | `/dashboard/overview` | ADMIN, REVIEWER | Panorama: em movimento, parado com carro, sem carro, carros sem motorista |
 | GET | `/reports/{tipo}` | ADMIN | Relatórios: `summary`, `by-driver`, `driver-ranking` (mais km), `driver-hours` (motoristas por horário), `fines` (multas; aceita `from`, `to`, `status=pending\|acknowledged`), `by-vehicle`, `by-hour`, `by-day`, `by-week`, `by-month`, `revisions`, `driver-vehicle`, `driver-detail`, `vehicle-detail`, `reviewer-detail` |
@@ -304,9 +314,11 @@ mysql -u fleet_app -p fleet < migrations/007_profile_photo.sql
 mysql -u fleet_app -p fleet < migrations/008_driver_activity.sql
 mysql -u fleet_app -p fleet < migrations/009_routes_optional_driver_suspend.sql
 mysql -u fleet_app -p fleet < migrations/010_driver_activity_route.sql
+mysql -u fleet_app -p fleet < migrations/011_route_month.sql
+mysql -u fleet_app -p fleet < migrations/012_occurrence_resolution_notes.sql
 ```
 
-As dez migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
+As doze migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
 tabelas `occurrences`, `occurrence_media`, `fines` e `routes`; a `003` adiciona em `trips` as colunas
 opcionais `route_distance_km`, `departure_time` e `return_time`; a `004` adiciona em `routes` as colunas
 opcionais `route_path`, `departure_time` e `return_time`; a `005` adiciona em `routes`
@@ -317,7 +329,7 @@ adiciona `users.avatar_path` (foto de perfil, armazenada em `public/uploads/avat
 `users.activity_status` para as cinco opções de status da conta (convertendo antigo “Em atividade” em
 Ativo), passa `driver_status_history.start_date/end_date` para `DATETIME` e adiciona
 `users.assigned_vehicle_id`/`assigned_at` (vínculo do motorista ao veículo sem rota); a `009` permite
-`routes.driver_id` nulo (rota sem motorista) e adiciona o status `SUSPENDED` ao enum de status das rotas; a `010` adiciona em `users` `activity_route_id` (rota criada escolhida na atividade), `activity_departure_at` (saída) e `activity_return_at` (previsão de retorno). Publique PHP, HTML e a pasta `assets`
+`routes.driver_id` nulo (rota sem motorista) e adiciona o status `SUSPENDED` ao enum de status das rotas; a `010` adiciona em `users` `activity_route_id` (rota criada escolhida na atividade), `activity_departure_at` (saída) e `activity_return_at` (previsão de retorno); a `011` adiciona em `routes` `route_month` (mês inteiro no formato AAAA-MM); a `012` adiciona em `occurrences` `resolution_notes` (observações obrigatórias da resolução). Publique PHP, HTML e a pasta `assets`
 juntos, garanta que `public/uploads` seja gravável pelo Apache (ex.: `chown www-data` / `chmod 775`)
 e atualize a página que estiver aberta. Em instalações Docker, o `deploy/install-vps.sh` já ajusta a
 permissão e o `deploy/Dockerfile` eleva os limites de upload (`deploy/uploads.ini`). Os índices
