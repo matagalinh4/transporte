@@ -20,12 +20,25 @@ class DriverController {
         return in_array($status ?: 'ATIVO', self::ALLOWED_TO_DRIVE, true);
     }
 
-    /** @return array{key: string, label: string} */
-    public static function activityState(?string $status, bool $hasActiveTrip): array {
+    /**
+     * Status de atividade derivado:
+     * - Férias/afastamento ou Folga => Ausente (não disponível);
+     * - Impedido ou Suspenso => Bloqueado (motivo);
+     * - Conta ativa vinculada a rota vigente => Ocupado;
+     * - Conta ativa em viagem sem rota vigente => Em Atividade;
+     * - Caso contrário => Livre.
+     *
+     * @return array{key: string, label: string}
+     */
+    public static function activityState(?string $status, bool $hasActiveTrip, bool $hasCurrentRoute = false): array {
         $status = $status ?: 'ATIVO';
         if ($status !== 'ATIVO') {
+            if (in_array($status, ['FERIAS_AFASTAMENTO', 'FOLGA'], true)) {
+                return ['key' => 'AUSENTE', 'label' => 'Ausente'];
+            }
             return ['key' => 'BLOQUEADO', 'label' => 'Bloqueado (' . self::activityLabel($status) . ')'];
         }
+        if ($hasCurrentRoute) return ['key' => 'OCUPADO', 'label' => 'Ocupado'];
         if ($hasActiveTrip) return ['key' => 'EM_ATIVIDADE', 'label' => 'Em Atividade'];
         return ['key' => 'LIVRE', 'label' => 'Livre'];
     }
@@ -57,6 +70,7 @@ class DriverController {
                     ar.title AS activity_route_title,
                     av.plate AS assigned_plate, av.brand AS assigned_brand, av.model AS assigned_model,
                     (SELECT COUNT(*) FROM trips t WHERE t.driver_id = u.id AND t.status = 'ACTIVE') AS has_active_trip,
+                    (SELECT COUNT(*) FROM routes r WHERE r.status IN ('ASSIGNED','IN_PROGRESS') AND (r.driver_id = u.id OR r.id = u.activity_route_id)) AS has_current_route,
                     (SELECT COUNT(*) FROM fines f WHERE f.driver_id = u.id AND f.acknowledged_at IS NULL) AS pending_fines,
                     (SELECT h.reason FROM driver_status_history h WHERE h.driver_id = u.id ORDER BY h.created_at DESC, h.id DESC LIMIT 1) AS status_reason,
                     (SELECT DATE_FORMAT(h.start_date, '%Y-%m-%d %H:%i') FROM driver_status_history h WHERE h.driver_id = u.id ORDER BY h.created_at DESC, h.id DESC LIMIT 1) AS status_start_date,
@@ -70,7 +84,11 @@ class DriverController {
         )->fetchAll();
         foreach ($rows as &$row) {
             $row['activity_label'] = self::activityLabel($row['activity_status'] ?? 'ATIVO');
-            $state = self::activityState($row['activity_status'] ?? 'ATIVO', ((int)($row['has_active_trip'] ?? 0)) > 0);
+            $state = self::activityState(
+                $row['activity_status'] ?? 'ATIVO',
+                ((int)($row['has_active_trip'] ?? 0)) > 0,
+                ((int)($row['has_current_route'] ?? 0)) > 0
+            );
             $row['activity_state_key'] = $state['key'];
             $row['activity_state'] = $state['label'];
         }
@@ -83,14 +101,19 @@ class DriverController {
         $pdo = Database::pdo();
         $st = $pdo->prepare(
             "SELECT u.id, u.name, u.email, u.status, u.activity_status,
-                    (SELECT COUNT(*) FROM trips t WHERE t.driver_id = u.id AND t.status = 'ACTIVE') AS has_active_trip
+                    (SELECT COUNT(*) FROM trips t WHERE t.driver_id = u.id AND t.status = 'ACTIVE') AS has_active_trip,
+                    (SELECT COUNT(*) FROM routes r WHERE r.status IN ('ASSIGNED','IN_PROGRESS') AND (r.driver_id = u.id OR r.id = u.activity_route_id)) AS has_current_route
                FROM users u WHERE u.id = ? AND u.role = 'DRIVER'"
         );
         $st->execute([$id]);
         $driver = $st->fetch();
         if (!$driver) { http_response_code(404); echo json_encode(['error' => 'Motorista não encontrado']); return; }
         $driver['activity_label'] = self::activityLabel($driver['activity_status'] ?? 'ATIVO');
-        $state = self::activityState($driver['activity_status'] ?? 'ATIVO', ((int)($driver['has_active_trip'] ?? 0)) > 0);
+        $state = self::activityState(
+            $driver['activity_status'] ?? 'ATIVO',
+            ((int)($driver['has_active_trip'] ?? 0)) > 0,
+            ((int)($driver['has_current_route'] ?? 0)) > 0
+        );
         $driver['activity_state_key'] = $state['key'];
         $driver['activity_state'] = $state['label'];
 

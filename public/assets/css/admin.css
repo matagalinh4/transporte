@@ -512,7 +512,9 @@ video.occ-media { object-fit: contain; background: #000; }
 html.dark .badge.IMPEDIDO { background: #4a2c15; color: #fdba74; }
 .badge.SUSPENSO { background: var(--maint-bg); color: var(--maint-fg); }
 .badge.LIVRE { background: var(--ok-bg); color: var(--ok-fg); }
+.badge.OCUPADO { background: var(--route-bg); color: var(--route-fg); }
 .badge.EM_ATIVIDADE { background: var(--route-bg); color: var(--route-fg); }
+.badge.AUSENTE { background: var(--pend-bg); color: var(--pend-fg); }
 .badge.BLOQUEADO { background: var(--rev-bg); color: var(--rev-fg); }
 .btn-highlight {
   background: linear-gradient(135deg, #0fa6a8, #0a7d86);

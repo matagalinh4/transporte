@@ -100,11 +100,13 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
   Motoristas (e cópia no Dashboard/Frota), ação **“Status”** por linha e botão destacado
   **“Atividades”** dentro do modal. O campo **Status da conta** tem as opções **Ativo**, **Impedido**,
   **Suspenso**, **Férias / afastamento** e **Folga**. A coluna **Status de atividade** é derivada:
-  **Livre** (conta Ativa, sem viagem), **Em Atividade** (em viagem ativa) ou
-  **Bloqueado (Impedido/Suspenso/Férias/afastamento/Folga)**. Cada alteração exige
+  **Ocupado** (conta Ativa vinculada a uma rota ainda vigente — determinada ou em andamento),
+  **Em Atividade** (em viagem ativa sem rota vigente), **Ausente** (Férias/afastamento ou Folga — não
+  disponível), **Bloqueado (Impedido)** / **Bloqueado (Suspenso)** ou **Livre** (conta Ativa sem rota
+  vigente e sem viagem). Cada alteração exige
   **motivo/embasamento**, **data de início** e **retorno / término** (ambos com data e hora) e
-  observações opcionais, gerando histórico com autor e data/hora. Contas bloqueadas não recebem rotas
-  nem fazem check-in; a área do motorista mostra o alerta. Na edição do motorista (modal de
+  observações opcionais, gerando histórico com autor e data/hora. Contas fora de Ativo não recebem
+  rotas nem fazem check-in; a área do motorista mostra o alerta. Na edição do motorista (modal de
   Motoristas) fica o botão **Desativar/Reativar motorista** (acesso ao sistema).
 - **Atividade do motorista (veículo + rota criada + horários)**: a tela **Motoristas** tem o botão
   destacado **“Atividade”** no cabeçalho (com a mesma função da ação **“Atividade”** por linha, além
