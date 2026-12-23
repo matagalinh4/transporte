@@ -97,7 +97,7 @@ class RouteController {
         $d = $p['data'];
         try {
             $pdo->beginTransaction();
-            $st = $pdo->prepare('SELECT status FROM routes WHERE id = ? FOR UPDATE');
+            $st = $pdo->prepare('SELECT status, driver_id FROM routes WHERE id = ? FOR UPDATE');
             $st->execute([$id]);
             $route = $st->fetch();
             if (!$route) { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Rota não encontrada']); return; }
@@ -114,6 +114,13 @@ class RouteController {
                 $d['title'], $d['origin'], $d['destination'], $d['notes'], $d['totalDistanceKm'],
                 $d['plannedDepartureAt'], $d['plannedReturnAt'], $d['driverId'], $id,
             ]);
+            $oldDriver = $route['driver_id'] ?? null;
+            if ($oldDriver !== null && $oldDriver !== '' && $oldDriver !== $d['driverId']) {
+                $pdo->prepare('UPDATE users SET activity_route_id = NULL, activity_departure_at = NULL, activity_return_at = NULL WHERE id = ? AND activity_route_id = ?')
+                    ->execute([$oldDriver, $id]);
+            }
+            $pdo->prepare('UPDATE users SET activity_departure_at = ?, activity_return_at = ? WHERE activity_route_id = ?')
+                ->execute([$d['plannedDepartureAt'], $d['plannedReturnAt'], $id]);
             $pdo->commit();
             echo json_encode(['id' => $id, 'status' => $route['status'], 'updated' => true]);
         } catch (Throwable $e) {
@@ -160,6 +167,7 @@ class RouteController {
                 $pdo->rollBack(); http_response_code(409);
                 echo json_encode(['error' => 'Não é possível apagar uma rota em andamento']); return;
             }
+            $pdo->prepare('UPDATE users SET activity_route_id = NULL, activity_departure_at = NULL, activity_return_at = NULL WHERE activity_route_id = ?')->execute([$id]);
             $pdo->prepare('DELETE FROM routes WHERE id = ?')->execute([$id]);
             $pdo->commit();
             echo json_encode(['id' => $id, 'deleted' => true]);

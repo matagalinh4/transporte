@@ -71,7 +71,7 @@
     overview: null,
     fineDriverId: null,
     statusDrivers: [], statusDriverId: null,
-    activityDrivers: [], activityVehicles: [], activityDriverId: null,
+    activityDrivers: [], activityVehicles: [], activityRoutes: [], activityDriverId: null,
     reportsInited: false, activeReport: 'summary', entityCache: {},
     pollTimer: null, refreshing: false
   };
@@ -159,6 +159,7 @@
     state.queue = []; state.queueLoaded = false; state.drivers = []; state.driversLoaded = false;
     state.reviewers = []; state.reviewersLoaded = false; state.userPreselect = null;
     state.routes = []; state.routesLoaded = false; state.occurrences = []; state.occurrencesLoaded = false; state.overview = null;
+    state.activityDrivers = []; state.activityVehicles = []; state.activityRoutes = []; state.activityDriverId = null;
     state.editingId = null; state.inspectId = null; state.checkup = {}; state.inspectNotes = '';
     state.reportsInited = false; state.activeReport = 'summary'; state.entityCache = {};
     closeUserMenu();
@@ -1537,10 +1538,16 @@
     loadOverview(true);
   }
 
-  /* ---------- modal de atividade (vínculo motorista x veículo sem rota) ---------- */
+  /* ---------- modal de atividade (motorista x veículo, rota criada, saída e previsão de retorno) ---------- */
   function closeActivityModal() { F.closeOverlay($('activityModal')); }
   function currentActivityDriver() {
     return state.activityDrivers.find((d) => d.id === $('atDriver').value) || null;
+  }
+  function onActivityRouteChange() {
+    const r = (state.activityRoutes || []).find((x) => x.id === $('atRoute').value);
+    if (!r) return;
+    $('atDepartureAt').value = routeDateInput(r.planned_departure_at);
+    $('atReturnAt').value = routeDateInput(r.planned_return_at);
   }
   function onActivityDriverChange() {
     const d = currentActivityDriver();
@@ -1548,6 +1555,8 @@
     if (!d) {
       box.classList.add('hidden'); box.innerHTML = '';
       $('atVehicle').innerHTML = '<option value="">— selecione um motorista —</option>';
+      $('atRoute').innerHTML = '<option value="">— selecione um motorista —</option>';
+      $('atDepartureAt').value = ''; $('atReturnAt').value = '';
       $('atUnlink').classList.add('hidden');
       return;
     }
@@ -1556,9 +1565,6 @@
     const stateKey = d.activity_state_key || 'LIVRE';
     const stateLabel = d.activity_state || 'Livre';
     box.classList.remove('hidden');
-    box.innerHTML = '<span>Status da conta:</span><span class="badge ' + esc(act) + '">' + esc(actLabel) + '</span>' +
-      '<span>· Status de atividade:</span><span class="badge ' + esc(stateKey) + '">' + esc(stateLabel) + '</span>' +
-      (d.assigned_plate ? '<span>· Veículo vinculado: <b>' + esc(d.assigned_plate) + '</b></span>' : '<span>· Sem veículo vinculado</span>');
 
     const curId = d.assigned_vehicle_id || '';
     const opts = ['<option value="">— Sem veículo vinculado —</option>'];
@@ -1574,21 +1580,62 @@
     $('atVehicle').innerHTML = opts.join('');
     $('atVehicle').value = curId;
     $('atUnlink').classList.toggle('hidden', !curId);
+
+    // Rota vinculada: usa a rota da atividade ou, se ainda não definida, a rota determinada do motorista.
+    const routes = state.activityRoutes || [];
+    let curRoute = routes.find((r) => r.id === (d.activity_route_id || '')) || null;
+    if (!curRoute) {
+      const own = routes.filter((r) => r.driver_id === d.id && r.status === 'ASSIGNED')
+        .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+      curRoute = own[0] || null;
+    }
+    const curRouteId = curRoute ? curRoute.id : '';
+    const storedDep = d.activity_route_id && d.activity_route_id === curRouteId ? d.activity_departure_at : null;
+    const storedRet = d.activity_route_id && d.activity_route_id === curRouteId ? d.activity_return_at : null;
+    const depVal = storedDep || (curRoute ? curRoute.planned_departure_at : null);
+    const retVal = storedRet || (curRoute ? curRoute.planned_return_at : null);
+    const rOpts = ['<option value="">— Sem rota vinculada —</option>'];
+    routes.forEach((r) => {
+      const isCur = r.id === curRouteId;
+      const linkable = r.status === 'ASSIGNED' || r.status === 'SUSPENDED';
+      const allowed = isCur || linkable;
+      let suffix = '';
+      if (isCur && curRouteId) suffix = ' (atual)';
+      else if (r.driver_id && r.driver_id !== d.id) suffix = ' — motorista: ' + (r.driver_name || 'outro');
+      else if (r.driver_id === d.id) suffix = ' (vinculada ao motorista)';
+      if (!linkable) suffix += ' — ' + (ROUTE_STATUS[r.status] || r.status);
+      rOpts.push('<option value="' + esc(r.id) + '"' + (allowed ? '' : ' disabled') + '>' + esc(r.title + ' · ' + r.origin + ' → ' + r.destination + suffix) + '</option>');
+    });
+    if (!routes.length) rOpts.push('<option value="" disabled>(nenhuma rota criada)</option>');
+    $('atRoute').innerHTML = rOpts.join('');
+    $('atRoute').value = curRouteId;
+    $('atDepartureAt').value = routeDateInput(depVal);
+    $('atReturnAt').value = routeDateInput(retVal);
+
+    box.innerHTML = '<span>Status da conta:</span><span class="badge ' + esc(act) + '">' + esc(actLabel) + '</span>' +
+      '<span>· Status de atividade:</span><span class="badge ' + esc(stateKey) + '">' + esc(stateLabel) + '</span>' +
+      (d.assigned_plate ? '<span>· Veículo vinculado: <b>' + esc(d.assigned_plate) + '</b></span>' : '<span>· Sem veículo vinculado</span>') +
+      (curRoute ? '<span>· Rota: <b>' + esc(curRoute.title) + '</b></span>' : '<span>· Sem rota vinculada</span>') +
+      (depVal || retVal ? '<span>· Saída: <b>' + esc(depVal ? F.fmtDateTime(depVal) : '—') + '</b> · Previsão retorno: <b>' + esc(retVal ? F.fmtDateTime(retVal) : '—') + '</b></span>' : '');
   }
   async function openActivityModal(driver) {
     state.activityDriverId = driver ? driver.id : null;
     hideAlert($('atMsg'));
     $('atDriver').innerHTML = '<option value="">Carregando…</option>';
     $('atVehicle').innerHTML = '<option value="">Carregando…</option>';
+    $('atRoute').innerHTML = '<option value="">Carregando…</option>';
+    $('atDepartureAt').value = ''; $('atReturnAt').value = '';
     $('atCurrent').classList.add('hidden'); $('atCurrent').innerHTML = '';
     $('atUnlink').classList.add('hidden');
     F.openOverlay($('activityModal'));
-    const [dr, vr] = await Promise.all([api('/drivers'), api('/vehicles')]);
+    const [dr, vr, rr] = await Promise.all([api('/drivers'), api('/vehicles'), api('/routes')]);
     if (dr.status === 401) return;
     if (!dr.ok) { showAlert($('atMsg'), dr.data.error || 'Erro ao carregar motoristas.'); return; }
     if (!vr.ok) { showAlert($('atMsg'), vr.data.error || 'Erro ao carregar veículos.'); return; }
+    if (!rr.ok) { showAlert($('atMsg'), rr.data.error || 'Erro ao carregar rotas.'); return; }
     state.activityDrivers = dr.data.drivers || [];
     state.activityVehicles = vr.data.vehicles || [];
+    state.activityRoutes = rr.data.routes || [];
     if (!state.activityDrivers.length) { $('atDriver').innerHTML = '<option value="">(nenhum motorista cadastrado)</option>'; return; }
     $('atDriver').innerHTML = '<option value="">— selecione —</option>' + state.activityDrivers.map((d) =>
       '<option value="' + esc(d.id) + '">' + esc(d.name) + ' (' + esc(d.email) + ')</option>'
@@ -1596,25 +1643,47 @@
     const chosen = state.activityDriverId || (state.activityDrivers.length === 1 ? state.activityDrivers[0].id : '');
     if (chosen) { $('atDriver').value = chosen; onActivityDriverChange(); }
   }
-  async function persistActivity(vehicleId) {
+  async function persistActivity(overrideVehicleId) {
     const msg = $('atMsg');
     hideAlert(msg);
     const d = currentActivityDriver();
     if (!d) { showAlert(msg, 'Selecione o motorista.'); return; }
+    const vehicleId = overrideVehicleId === undefined ? ($('atVehicle').value || null) : (overrideVehicleId || null);
+    const routeId = $('atRoute').value || null;
+    const departureAt = $('atDepartureAt').value || null;
+    const returnAt = $('atReturnAt').value || null;
+    if (departureAt && returnAt && returnAt < departureAt) {
+      showAlert(msg, 'A previsão de retorno não pode ser anterior à saída.'); return;
+    }
     const btn = $('atSave');
     setLoading(btn, true);
-    const r = await api('/drivers/' + d.id + '/vehicle', { method: 'PATCH', body: { vehicle_id: vehicleId || null } });
+    const r = await api('/drivers/' + d.id + '/activity', {
+      method: 'PATCH',
+      body: { vehicle_id: vehicleId, route_id: routeId, departure_at: departureAt, return_at: returnAt }
+    });
     setLoading(btn, false);
     if (r.status === 401) return;
-    if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao salvar vínculo.'); return; }
+    if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao salvar atividade.'); return; }
     closeActivityModal();
-    toast(vehicleId ? 'Veículo ' + (r.data.plate || '') + ' vinculado ao motorista.' : 'Vínculo de veículo removido.', 'success');
+    const plate = r.data.plate || '';
+    const routeTitle = r.data.route_title || '';
+    if (!routeId && !departureAt && !returnAt) {
+      toast(vehicleId ? 'Veículo ' + plate + ' vinculado ao motorista.' : 'Vínculo de veículo removido.', 'success');
+    } else {
+      const parts = [];
+      if (routeTitle) parts.push('rota “' + routeTitle + '”');
+      if (plate) parts.push('veículo ' + plate);
+      if (departureAt) parts.push('saída ' + F.fmtDateTime(departureAt));
+      if (returnAt) parts.push('retorno previsto ' + F.fmtDateTime(returnAt));
+      toast('Atividade salva: ' + parts.join(' · ') + '.', 'success');
+    }
     if (state.tab === 'drivers') loadDrivers();
+    if (state.role === 'ADMIN') loadRoutes(true);
     loadOverview(true);
   }
   async function saveActivity(e) {
     if (e) e.preventDefault();
-    await persistActivity($('atVehicle').value || null);
+    await persistActivity();
   }
 
   /* ======================================================================
@@ -2168,6 +2237,7 @@
     $('editDriverPageBtn').addEventListener('click', () => openUserModal('DRIVER', 'edit'));
     $('statusPageBtn').addEventListener('click', () => openStatusModal(null));
     $('dashboardStatusBtn').addEventListener('click', () => openStatusModal(null));
+    $('activityPageBtn').addEventListener('click', () => openActivityModal(null));
     $('stDriver').addEventListener('change', onStatusDriverChange);
     $('stStatus').addEventListener('change', updateStatusHelp);
     $('statusModal').addEventListener('click', (e) => { if (e.target === $('statusModal')) closeStatusModal(); });
@@ -2186,6 +2256,7 @@
     $('atClose').addEventListener('click', closeActivityModal);
     $('atCancel').addEventListener('click', closeActivityModal);
     $('atDriver').addEventListener('change', onActivityDriverChange);
+    $('atRoute').addEventListener('change', onActivityRouteChange);
     $('activityForm').addEventListener('submit', saveActivity);
     $('atUnlink').addEventListener('click', () => persistActivity(null));
     $('drivers').addEventListener('click', (e) => {

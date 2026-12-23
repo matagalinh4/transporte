@@ -13,6 +13,9 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_path     VARCHAR(255) NULL,
   assigned_vehicle_id CHAR(36) NULL,
   assigned_at         DATETIME NULL,
+  activity_route_id   CHAR(36) NULL,
+  activity_departure_at DATETIME NULL,
+  activity_return_at  DATETIME NULL,
   license_number  VARCHAR(30) NULL,
   license_expiry  DATE NULL,
   approved_by_id  CHAR(36) NULL,
@@ -20,7 +23,8 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_users_approved FOREIGN KEY (approved_by_id) REFERENCES users(id),
   INDEX idx_users_role_status (role, status),
-  INDEX idx_users_assigned_vehicle (assigned_vehicle_id)
+  INDEX idx_users_assigned_vehicle (assigned_vehicle_id),
+  INDEX idx_users_activity_route (activity_route_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS vehicles (

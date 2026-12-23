@@ -62,7 +62,9 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 │   ├── 005_routes_schedule.sql     # Percurso total (km) e data/hora previstas na rota
 │   ├── 006_driver_status.sql       # Status de atividade do motorista + histórico (embasamento)
 │   ├── 007_profile_photo.sql       # Foto de perfil (avatar) do usuário
-│   └── 008_driver_activity.sql     # Status da conta (5 opções), data/hora e vínculo motorista x veículo
+│   ├── 008_driver_activity.sql     # Status da conta (5 opções), data/hora e vínculo motorista x veículo
+│   ├── 009_routes_optional_driver_suspend.sql # Rota sem motorista e status SUSPENDED
+│   └── 010_driver_activity_route.sql # Atividade com rota criada, saída e previsão de retorno
 ├── schema.sql                  # Esquema completo (inclui inspections e índices)
 ├── dev-router.php              # Roteador para o servidor embutido do PHP
 ├── setup-wsl.sh / start-wsl.sh # Instalação/execução local em Ubuntu/WSL
@@ -104,12 +106,18 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
   observações opcionais, gerando histórico com autor e data/hora. Contas bloqueadas não recebem rotas
   nem fazem check-in; a área do motorista mostra o alerta. Na edição do motorista (modal de
   Motoristas) fica o botão **Desativar/Reativar motorista** (acesso ao sistema).
-- **Atividade (vínculo motorista × veículo sem rota)**: ação **“Atividade”** em cada motorista e botão
-  **“Atividades”** do modal de status permitem vincular, trocar ou remover o veículo do motorista sem
-  criar rota (apenas veículos disponíveis ou já vinculados a ele). O veículo usado no check-in passa a
-  ser o vinculado. No Dashboard, motorista vinculado sem viagem aparece como “com o carro parado”
-  (vinculado, sem rota), veículo vinculado não conta como “carro sem motorista” e o motorista não
-  conta como “motorista sem carro”.
+- **Atividade do motorista (veículo + rota criada + horários)**: a tela **Motoristas** tem o botão
+  destacado **“Atividade”** no cabeçalho (com a mesma função da ação **“Atividade”** por linha, além
+  do botão **“Atividades”** do modal de status). Na janela **Atividade do motorista** é possível
+  vincular, trocar ou remover o veículo (apenas veículos disponíveis ou já vinculados a ele), escolher
+  a **Rota vinculada** entre as **rotas já criadas** na tela Rotas (rotas em andamento, concluídas ou
+  canceladas ficam desabilitadas; suspensas podem ser vinculadas) e informar **Saída (Data e Horário)**
+  e **Previsão Retorno (Data e Horário)**. Ao salvar com uma rota, ela passa a ficar vinculada ao
+  motorista e recebe os horários previstos (que também aparecem na área do motorista); ao escolher uma
+  rota, os campos de horário são preenchidos com os horários previstos dela. O veículo usado no
+  check-in passa a ser o vinculado. No Dashboard, motorista vinculado sem viagem aparece como “com o
+  carro parado”, veículo vinculado não conta como “carro sem motorista” e o motorista não conta como
+  “motorista sem carro”.
 - **Panorama em tempo real** (dashboard): motorista em movimento (com base na velocidade/deslocamento
   das localizações recentes), motorista com o carro parado, motoristas sem carro e carros sem
   motorista (disponíveis), com nomes/placas.
@@ -166,6 +174,7 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 | PATCH | `/drivers/{id}/status` | ADMIN | Define o status da conta (`activity_status`: ATIVO/IMPEDIDO/SUSPENSO/FERIAS_AFASTAMENTO/FOLGA), `reason`, `start_date` e `end_date` (data/hora), `notes`; registra no histórico |
 | GET | `/drivers/{id}/status-history` | ADMIN | Histórico de status do motorista com embasamento, período (data/hora) e autor |
 | PATCH | `/drivers/{id}/vehicle` | ADMIN | Vincula, troca ou remove (`vehicle_id: null`) o veículo do motorista sem rota |
+| PATCH | `/drivers/{id}/activity` | ADMIN | Salva a atividade: `vehicle_id` (opcional), `route_id` (rota criada, opcional; vincula a rota ao motorista), `departure_at` (saída, opcional) e `return_at` (previsão de retorno, opcional), ambos em data/hora |
 | GET/POST | `/users?role=DRIVER\|REVIEWER` · `/users` | ADMIN | Consultar/cadastrar usuários |
 | PATCH | `/users/{id}` | ADMIN | Editar nome, contato, CNH e senha |
 | GET | `/maintenance/queue` | REVIEWER | Fila de manutenção/revisão |
@@ -286,9 +295,10 @@ mysql -u fleet_app -p fleet < migrations/006_driver_status.sql
 mysql -u fleet_app -p fleet < migrations/007_profile_photo.sql
 mysql -u fleet_app -p fleet < migrations/008_driver_activity.sql
 mysql -u fleet_app -p fleet < migrations/009_routes_optional_driver_suspend.sql
+mysql -u fleet_app -p fleet < migrations/010_driver_activity_route.sql
 ```
 
-As nove migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
+As dez migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
 tabelas `occurrences`, `occurrence_media`, `fines` e `routes`; a `003` adiciona em `trips` as colunas
 opcionais `route_distance_km`, `departure_time` e `return_time`; a `004` adiciona em `routes` as colunas
 opcionais `route_path`, `departure_time` e `return_time`; a `005` adiciona em `routes`
@@ -299,7 +309,7 @@ adiciona `users.avatar_path` (foto de perfil, armazenada em `public/uploads/avat
 `users.activity_status` para as cinco opções de status da conta (convertendo antigo “Em atividade” em
 Ativo), passa `driver_status_history.start_date/end_date` para `DATETIME` e adiciona
 `users.assigned_vehicle_id`/`assigned_at` (vínculo do motorista ao veículo sem rota); a `009` permite
-`routes.driver_id` nulo (rota sem motorista) e adiciona o status `SUSPENDED` ao enum de status das rotas. Publique PHP, HTML e a pasta `assets`
+`routes.driver_id` nulo (rota sem motorista) e adiciona o status `SUSPENDED` ao enum de status das rotas; a `010` adiciona em `users` `activity_route_id` (rota criada escolhida na atividade), `activity_departure_at` (saída) e `activity_return_at` (previsão de retorno). Publique PHP, HTML e a pasta `assets`
 juntos, garanta que `public/uploads` seja gravável pelo Apache (ex.: `chown www-data` / `chmod 775`)
 e atualize a página que estiver aberta. Em instalações Docker, o `deploy/install-vps.sh` já ajusta a
 permissão e o `deploy/Dockerfile` eleva os limites de upload (`deploy/uploads.ini`). Os índices

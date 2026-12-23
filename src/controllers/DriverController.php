@@ -51,6 +51,10 @@ class DriverController {
         $rows = $pdo->query(
             "SELECT u.id, u.name, u.email, u.phone, u.license_number, u.license_expiry, u.status, u.activity_status, u.created_at,
                     u.assigned_vehicle_id, u.assigned_at,
+                    u.activity_route_id,
+                    DATE_FORMAT(u.activity_departure_at, '%Y-%m-%d %H:%i') AS activity_departure_at,
+                    DATE_FORMAT(u.activity_return_at, '%Y-%m-%d %H:%i') AS activity_return_at,
+                    ar.title AS activity_route_title,
                     av.plate AS assigned_plate, av.brand AS assigned_brand, av.model AS assigned_model,
                     (SELECT COUNT(*) FROM trips t WHERE t.driver_id = u.id AND t.status = 'ACTIVE') AS has_active_trip,
                     (SELECT COUNT(*) FROM fines f WHERE f.driver_id = u.id AND f.acknowledged_at IS NULL) AS pending_fines,
@@ -60,6 +64,7 @@ class DriverController {
                     (SELECT h.created_at FROM driver_status_history h WHERE h.driver_id = u.id ORDER BY h.created_at DESC, h.id DESC LIMIT 1) AS status_updated_at
                FROM users u
                LEFT JOIN vehicles av ON av.id = u.assigned_vehicle_id
+               LEFT JOIN routes ar ON ar.id = u.activity_route_id
               WHERE u.role = 'DRIVER'
               ORDER BY FIELD(u.status,'PENDING','ACTIVE','INACTIVE'), u.created_at DESC"
         )->fetchAll();
@@ -210,6 +215,113 @@ class DriverController {
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             http_response_code(500); echo json_encode(['error' => 'Falha ao atualizar o veículo do motorista']);
+        }
+    }
+
+    /**
+     * Salva a atividade do motorista: veículo vinculado, rota criada (opcional),
+     * saída (data/hora) e previsão de retorno (data/hora).
+     * Ao escolher uma rota, ela passa a ficar vinculada ao motorista e recebe os horários previstos.
+     */
+    public static function updateActivity(string $id, array $b): void {
+        Auth::requireRole('ADMIN');
+        $vehicleId = isset($b['vehicle_id']) && $b['vehicle_id'] !== '' && $b['vehicle_id'] !== null ? trim((string)$b['vehicle_id']) : null;
+        $routeId = isset($b['route_id']) && $b['route_id'] !== '' && $b['route_id'] !== null ? trim((string)$b['route_id']) : null;
+
+        $dep = self::normalizeDateTime($b['departure_at'] ?? null);
+        if (!$dep['ok']) { http_response_code(422); echo json_encode(['error' => 'Data/hora de saída inválida']); return; }
+        $ret = self::normalizeDateTime($b['return_at'] ?? null);
+        if (!$ret['ok']) { http_response_code(422); echo json_encode(['error' => 'Data/hora de previsão de retorno inválida']); return; }
+        $departureAt = $dep['value'];
+        $returnAt = $ret['value'];
+        if ($departureAt !== null && $returnAt !== null && $returnAt < $departureAt) {
+            http_response_code(422); echo json_encode(['error' => 'Previsão de retorno não pode ser anterior à saída']); return;
+        }
+
+        $pdo = Database::pdo();
+        try {
+            $pdo->beginTransaction();
+            $st = $pdo->prepare("SELECT id, name, activity_status, assigned_vehicle_id, assigned_at, activity_route_id FROM users WHERE id = ? AND role = 'DRIVER' FOR UPDATE");
+            $st->execute([$id]);
+            $driver = $st->fetch();
+            if (!$driver) { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Motorista não encontrado']); return; }
+
+            $active = $pdo->prepare("SELECT 1 FROM trips WHERE driver_id = ? AND status = 'ACTIVE'");
+            $active->execute([$id]);
+            if ($active->fetch()) {
+                $pdo->rollBack(); http_response_code(409);
+                echo json_encode(['error' => 'Finalize a viagem ativa antes de alterar a atividade do motorista']); return;
+            }
+
+            $plate = null;
+            if ($vehicleId !== null) {
+                $vst = $pdo->prepare('SELECT id, plate, status FROM vehicles WHERE id = ? FOR UPDATE');
+                $vst->execute([$vehicleId]);
+                $veh = $vst->fetch();
+                if (!$veh) { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Veículo não encontrado']); return; }
+
+                $linked = $pdo->prepare('SELECT name FROM users WHERE assigned_vehicle_id = ? AND id <> ? LIMIT 1');
+                $linked->execute([$vehicleId, $id]);
+                $other = $linked->fetch();
+                if ($other) {
+                    $pdo->rollBack(); http_response_code(409);
+                    echo json_encode(['error' => 'Veículo já está vinculado ao motorista ' . $other['name']]); return;
+                }
+                if ($vehicleId !== $driver['assigned_vehicle_id'] && $veh['status'] !== 'AVAILABLE') {
+                    $pdo->rollBack(); http_response_code(409);
+                    echo json_encode(['error' => 'Somente veículos disponíveis podem ser vinculados']); return;
+                }
+                $plate = $veh['plate'];
+            }
+
+            $routeTitle = null;
+            $route = null;
+            if ($routeId !== null) {
+                $rst = $pdo->prepare('SELECT id, title, status, driver_id FROM routes WHERE id = ? FOR UPDATE');
+                $rst->execute([$routeId]);
+                $route = $rst->fetch();
+                if (!$route) { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Rota não encontrada']); return; }
+                $isCurrent = ($driver['activity_route_id'] ?? null) === $routeId;
+                if (!$isCurrent && !in_array($route['status'], ['ASSIGNED', 'SUSPENDED'], true)) {
+                    $pdo->rollBack(); http_response_code(409);
+                    echo json_encode(['error' => 'Somente rotas determinadas ou suspensas podem ser vinculadas na atividade']); return;
+                }
+                $routeTitle = $route['title'];
+            }
+
+            $vehChanged = $vehicleId !== ($driver['assigned_vehicle_id'] ?? null);
+            if ($vehicleId === null) {
+                $pdo->prepare('UPDATE users SET assigned_vehicle_id = NULL, assigned_at = NULL, activity_route_id = ?, activity_departure_at = ?, activity_return_at = ? WHERE id = ?')
+                    ->execute([$routeId, $departureAt, $returnAt, $id]);
+            } else {
+                $assignedExpr = $vehChanged ? 'NOW()' : 'COALESCE(assigned_at, NOW())';
+                $pdo->prepare("UPDATE users SET assigned_vehicle_id = ?, assigned_at = $assignedExpr, activity_route_id = ?, activity_departure_at = ?, activity_return_at = ? WHERE id = ?")
+                    ->execute([$vehicleId, $routeId, $departureAt, $returnAt, $id]);
+            }
+
+            if ($routeId !== null) {
+                $oldDriver = $route['driver_id'] ?? null;
+                if ($oldDriver !== null && $oldDriver !== '' && $oldDriver !== $id) {
+                    $pdo->prepare('UPDATE users SET activity_route_id = NULL, activity_departure_at = NULL, activity_return_at = NULL WHERE id = ? AND activity_route_id = ?')
+                        ->execute([$oldDriver, $routeId]);
+                }
+                $pdo->prepare('UPDATE routes SET driver_id = ?, planned_departure_at = ?, planned_return_at = ? WHERE id = ?')
+                    ->execute([$id, $departureAt, $returnAt, $routeId]);
+            }
+
+            $pdo->commit();
+            echo json_encode([
+                'id' => $id,
+                'assigned_vehicle_id' => $vehicleId,
+                'plate' => $plate,
+                'activity_route_id' => $routeId,
+                'route_title' => $routeTitle,
+                'activity_departure_at' => $departureAt !== null ? substr($departureAt, 0, 16) : null,
+                'activity_return_at' => $returnAt !== null ? substr($returnAt, 0, 16) : null,
+            ]);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            http_response_code(500); echo json_encode(['error' => 'Falha ao salvar a atividade do motorista']);
         }
     }
 
