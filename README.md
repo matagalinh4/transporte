@@ -66,7 +66,8 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 │   ├── 009_routes_optional_driver_suspend.sql # Rota sem motorista e status SUSPENDED
 │   ├── 010_driver_activity_route.sql # Atividade com rota criada, saída e previsão de retorno
 │   ├── 011_route_month.sql          # Rota de um mês inteiro (route_month AAAA-MM)
-│   └── 012_occurrence_resolution_notes.sql # Observações obrigatórias na resolução de ocorrência
+│   ├── 012_occurrence_resolution_notes.sql # Observações obrigatórias na resolução de ocorrência
+│   └── 013_route_days.sql           # Dias marcados no calendário da rota (route_days JSON)
 ├── schema.sql                  # Esquema completo (inclui inspections e índices)
 ├── dev-router.php              # Roteador para o servidor embutido do PHP
 ├── setup-wsl.sh / start-wsl.sh # Instalação/execução local em Ubuntu/WSL
@@ -132,10 +133,17 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
   título, origem, destino e, **opcionalmente**, motorista ativo (a rota pode ficar **sem motorista
   vinculado**), **Percurso Total (Km)**, **Dia e horário de saída** e **Data e horário de retorno**.
   O status da rota determinada aparece como **Vinculada** (e “Vinculada em” na data de criação).
-  A janela de rota (Nova/Editar) traz um **pequeno calendário** com navegação de meses e a opção
-  **“Marcar mês inteiro”** (também ao clicar em um dia): a rota fica marcada para o mês escolhido
-  (`route_month`), com saída no dia 1º às 00:00 e previsão de retorno no último dia do mês às 23:59,
-  exibindo **“Mês inteiro: <Mês de AAAA>”** no cartão da rota.
+  Na janela de rota (Nova/Editar), os campos de data e horário ficam separados (**Data de saída** +
+  **Horário de saída** e **Data de retorno** + **Horário de retorno**) e são mutuamente exclusivos
+  com o **calendário**: preencher as datas/horários manuais neutraliza o calendário; clicar no
+  calendário neutraliza (limpa) os campos manuais. O calendário tem navegação de meses e permite
+  **escolher quantos dias quiser** (clique para marcar/desmarcar, ou **“Marcar mês inteiro”** /
+  **“Limpar seleção”**), com **Horário marcado** de saída e retorno (padrão: **dia atual marcado** e
+  retorno **1 hora depois**). Os dias marcados e o horário são escritos automaticamente na caixa
+  **Observações** (ex.: `Rota marcada: 05/12/2026, 09/12/2026 (2 dias) · Horário: 08:30 às 09:45`),
+  salvos em `route_days` (e `route_month` quando todos os dias de um mês são marcados), com saída no
+  primeiro dia e previsão de retorno no último dia selecionados; o cartão exibe
+  **“Dias marcados: …”** ou **“Mês inteiro: <Mês de AAAA>”**.
   Cada rota exibe os botões **Editar**, **Suspender** (ou **Reativar**, quando suspensa) e **Apagar**
   (sempre na última posição; rotas em andamento não podem ser apagadas). O motorista vê na área dele
   a rota vinculada a ele com percurso total e data/hora previstas; ao fazer check-in, assume a rota
@@ -197,8 +205,8 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 | PATCH | `/occurrences/{id}/resolve` | ADMIN, REVIEWER | Marca ocorrência como resolvida; exige `notes` (Observações obrigatórias, 3 a 1000 caracteres) |
 | GET/POST | `/fines` | DRIVER, ADMIN / ADMIN | Motorista lista as próprias multas; admin lista/registra (`driver_id`, `date`, `time`, `location`, `description`, `amount?`) |
 | PATCH | `/fines/{id}/acknowledge` | DRIVER | Motorista confirma ciência da multa |
-| GET/POST | `/routes` | ADMIN, REVIEWER / ADMIN | Lista rotas; cria rota vinculada (`title`, `origin`, `destination`; opcionais: `driver_id` (vazio/null = sem motorista), `totalDistanceKm`, `routeMonth` (AAAA-MM = rota de um mês inteiro), `plannedDepartureAt`, `plannedReturnAt` (data/hora), `notes`) |
-| PATCH/DELETE | `/routes/{id}` | ADMIN | Edita os dados da rota vinculada ou suspensa (inclui `routeMonth`); `DELETE` apaga a rota (exceto em andamento) |
+| GET/POST | `/routes` | ADMIN, REVIEWER / ADMIN | Lista rotas; cria rota vinculada (`title`, `origin`, `destination`; opcionais: `driver_id` (vazio/null = sem motorista), `totalDistanceKm`, `routeMonth` (AAAA-MM), `routeDays` (lista de datas AAAA-MM-DD marcadas no calendário), `plannedDepartureAt`, `plannedReturnAt` (data/hora), `notes`) |
+| PATCH/DELETE | `/routes/{id}` | ADMIN | Edita os dados da rota vinculada ou suspensa (inclui `routeMonth`/`routeDays`); `DELETE` apaga a rota (exceto em andamento) |
 | PATCH | `/routes/{id}/suspend` | ADMIN | Alterna a rota entre vinculada e suspensa |
 | GET | `/routes/my` | DRIVER | Rotas vinculadas pendentes do motorista |
 | PATCH | `/routes/{id}/cancel` | ADMIN | Cancela rota ainda não iniciada (mantido por compatibilidade) |
@@ -316,9 +324,10 @@ mysql -u fleet_app -p fleet < migrations/009_routes_optional_driver_suspend.sql
 mysql -u fleet_app -p fleet < migrations/010_driver_activity_route.sql
 mysql -u fleet_app -p fleet < migrations/011_route_month.sql
 mysql -u fleet_app -p fleet < migrations/012_occurrence_resolution_notes.sql
+mysql -u fleet_app -p fleet < migrations/013_route_days.sql
 ```
 
-As doze migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
+As treze migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
 tabelas `occurrences`, `occurrence_media`, `fines` e `routes`; a `003` adiciona em `trips` as colunas
 opcionais `route_distance_km`, `departure_time` e `return_time`; a `004` adiciona em `routes` as colunas
 opcionais `route_path`, `departure_time` e `return_time`; a `005` adiciona em `routes`
@@ -329,7 +338,7 @@ adiciona `users.avatar_path` (foto de perfil, armazenada em `public/uploads/avat
 `users.activity_status` para as cinco opções de status da conta (convertendo antigo “Em atividade” em
 Ativo), passa `driver_status_history.start_date/end_date` para `DATETIME` e adiciona
 `users.assigned_vehicle_id`/`assigned_at` (vínculo do motorista ao veículo sem rota); a `009` permite
-`routes.driver_id` nulo (rota sem motorista) e adiciona o status `SUSPENDED` ao enum de status das rotas; a `010` adiciona em `users` `activity_route_id` (rota criada escolhida na atividade), `activity_departure_at` (saída) e `activity_return_at` (previsão de retorno); a `011` adiciona em `routes` `route_month` (mês inteiro no formato AAAA-MM); a `012` adiciona em `occurrences` `resolution_notes` (observações obrigatórias da resolução). Publique PHP, HTML e a pasta `assets`
+`routes.driver_id` nulo (rota sem motorista) e adiciona o status `SUSPENDED` ao enum de status das rotas; a `010` adiciona em `users` `activity_route_id` (rota criada escolhida na atividade), `activity_departure_at` (saída) e `activity_return_at` (previsão de retorno); a `011` adiciona em `routes` `route_month` (mês inteiro no formato AAAA-MM); a `012` adiciona em `occurrences` `resolution_notes` (observações obrigatórias da resolução); a `013` adiciona em `routes` `route_days` (dias marcados no calendário da rota em JSON). Publique PHP, HTML e a pasta `assets`
 juntos, garanta que `public/uploads` seja gravável pelo Apache (ex.: `chown www-data` / `chmod 775`)
 e atualize a página que estiver aberta. Em instalações Docker, o `deploy/install-vps.sh` já ajusta a
 permissão e o `deploy/Dockerfile` eleva os limites de upload (`deploy/uploads.ini`). Os índices

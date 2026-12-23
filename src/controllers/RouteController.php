@@ -32,6 +32,19 @@ class RouteController {
         if ($routeMonth !== null && !preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $routeMonth)) {
             return ['status' => 422, 'error' => 'Mês da rota inválido (use o formato AAAA-MM)'];
         }
+        $routeDays = [];
+        if (isset($b['routeDays']) && is_array($b['routeDays'])) {
+            foreach ($b['routeDays'] as $day) {
+                $day = trim((string)$day);
+                if ($day === '') continue;
+                if (!Validate::dateYmd($day)) return ['status' => 422, 'error' => 'Dia marcado no calendário inválido (use AAAA-MM-DD)'];
+                $routeDays[] = $day;
+            }
+            $routeDays = array_values(array_unique($routeDays));
+            sort($routeDays);
+            if (count($routeDays) > 62) return ['status' => 422, 'error' => 'Marque no máximo 62 dias no calendário'];
+        }
+        $routeDaysJson = $routeDays ? json_encode($routeDays, JSON_UNESCAPED_SLASHES) : null;
 
         $totalDistanceKm = null;
         if (isset($b['totalDistanceKm']) && $b['totalDistanceKm'] !== '' && $b['totalDistanceKm'] !== null) {
@@ -69,7 +82,7 @@ class RouteController {
         return ['data' => [
             'title' => $title, 'origin' => $origin, 'destination' => $destination,
             'notes' => $notes, 'routePath' => $routePath, 'driverId' => $driverId,
-            'totalDistanceKm' => $totalDistanceKm, 'routeMonth' => $routeMonth,
+            'totalDistanceKm' => $totalDistanceKm, 'routeMonth' => $routeMonth, 'routeDays' => $routeDaysJson,
             'plannedDepartureAt' => $plannedDep['value'], 'plannedReturnAt' => $plannedRet['value'],
         ]];
     }
@@ -82,11 +95,11 @@ class RouteController {
         $pdo = Database::pdo();
         $id = Database::uuid();
         $pdo->prepare(
-            'INSERT INTO routes (id, title, origin, destination, notes, route_path, total_distance_km, route_month, planned_departure_at, planned_return_at, driver_id, assigned_by_id, status)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
+            'INSERT INTO routes (id, title, origin, destination, notes, route_path, total_distance_km, route_month, route_days, planned_departure_at, planned_return_at, driver_id, assigned_by_id, status)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
         )->execute([
             $id, $d['title'], $d['origin'], $d['destination'], $d['notes'], $d['routePath'],
-            $d['totalDistanceKm'], $d['routeMonth'], $d['plannedDepartureAt'], $d['plannedReturnAt'],
+            $d['totalDistanceKm'], $d['routeMonth'], $d['routeDays'], $d['plannedDepartureAt'], $d['plannedReturnAt'],
             $d['driverId'], $u['sub'], 'ASSIGNED',
         ]);
         http_response_code(201);
@@ -111,11 +124,11 @@ class RouteController {
             }
             $pdo->prepare(
                 'UPDATE routes
-                    SET title = ?, origin = ?, destination = ?, notes = ?, total_distance_km = ?, route_month = ?,
+                    SET title = ?, origin = ?, destination = ?, notes = ?, total_distance_km = ?, route_month = ?, route_days = ?,
                         planned_departure_at = ?, planned_return_at = ?, driver_id = ?
                   WHERE id = ?'
             )->execute([
-                $d['title'], $d['origin'], $d['destination'], $d['notes'], $d['totalDistanceKm'], $d['routeMonth'],
+                $d['title'], $d['origin'], $d['destination'], $d['notes'], $d['totalDistanceKm'], $d['routeMonth'], $d['routeDays'],
                 $d['plannedDepartureAt'], $d['plannedReturnAt'], $d['driverId'], $id,
             ]);
             $oldDriver = $route['driver_id'] ?? null;
@@ -186,7 +199,7 @@ class RouteController {
         $pdo = Database::pdo();
         $rows = $pdo->query(
             "SELECT r.id, r.title, r.origin, r.destination, r.notes, r.route_path,
-                    r.total_distance_km, r.route_month,
+                    r.total_distance_km, r.route_month, r.route_days,
                     DATE_FORMAT(r.planned_departure_at, '%Y-%m-%d %H:%i') AS planned_departure_at,
                     DATE_FORMAT(r.planned_return_at, '%Y-%m-%d %H:%i') AS planned_return_at,
                     TIME_FORMAT(r.departure_time, '%H:%i') AS departure_time,
@@ -200,6 +213,15 @@ class RouteController {
               ORDER BY FIELD(r.status,'IN_PROGRESS','ASSIGNED','SUSPENDED','COMPLETED','CANCELED'), r.created_at DESC
               LIMIT 200"
         )->fetchAll();
+        foreach ($rows as &$row) {
+            $days = [];
+            if (!empty($row['route_days'])) {
+                $decoded = json_decode((string)$row['route_days'], true);
+                if (is_array($decoded)) $days = array_values(array_filter(array_map('strval', $decoded)));
+            }
+            $row['route_days'] = $days;
+        }
+        unset($row);
         echo json_encode(['routes' => $rows]);
     }
 
@@ -208,7 +230,7 @@ class RouteController {
         $pdo = Database::pdo();
         $st = $pdo->prepare(
             "SELECT r.id, r.title, r.origin, r.destination, r.notes, r.route_path,
-                    r.total_distance_km, r.route_month,
+                    r.total_distance_km, r.route_month, r.route_days,
                     DATE_FORMAT(r.planned_departure_at, '%Y-%m-%d %H:%i') AS planned_departure_at,
                     DATE_FORMAT(r.planned_return_at, '%Y-%m-%d %H:%i') AS planned_return_at,
                     TIME_FORMAT(r.departure_time, '%H:%i') AS departure_time,
@@ -221,7 +243,17 @@ class RouteController {
               ORDER BY r.created_at ASC, r.id ASC"
         );
         $st->execute([$u['sub']]);
-        echo json_encode(['routes' => $st->fetchAll()]);
+        $rows = $st->fetchAll();
+        foreach ($rows as &$row) {
+            $days = [];
+            if (!empty($row['route_days'])) {
+                $decoded = json_decode((string)$row['route_days'], true);
+                if (is_array($decoded)) $days = array_values(array_filter(array_map('strval', $decoded)));
+            }
+            $row['route_days'] = $days;
+        }
+        unset($row);
+        echo json_encode(['routes' => $rows]);
     }
 
     public static function cancel(string $id): void {

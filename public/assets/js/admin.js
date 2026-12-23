@@ -1265,9 +1265,13 @@
           '<span>' + icon('user') + ' Motorista: <b>' + routeDriverText(r) + '</b></span>' +
           (r.plate ? '<span>' + icon('truck') + ' Veículo: <b>' + esc(r.plate) + '</b></span>' : '') +
           (r.total_distance_km != null ? '<span>' + icon('gauge') + ' Percurso total: <b>' + esc(F.fmtKmExact(r.total_distance_km)) + '</b></span>' : '') +
-          (r.route_month ? '<span>' + icon('calendar') + ' Mês inteiro: <b>' + esc(routeMonthLabel(r.route_month) || r.route_month) + '</b></span>' : '') +
-          (!r.route_month && (r.planned_departure_at || r.departure_time) ? '<span>' + icon('clock') + ' Saída prevista: <b>' + esc(r.planned_departure_at ? F.fmtDateTime(r.planned_departure_at) : r.departure_time) + '</b></span>' : '') +
-          (!r.route_month && (r.planned_return_at || r.return_time) ? '<span>' + icon('clock') + ' Retorno previsto: <b>' + esc(r.planned_return_at ? F.fmtDateTime(r.planned_return_at) : r.return_time) + '</b></span>' : '') +
+          (r.route_month
+            ? '<span>' + icon('calendar') + ' Mês inteiro: <b>' + esc(routeMonthLabel(r.route_month) || r.route_month) + '</b></span>'
+            : (Array.isArray(r.route_days) && r.route_days.length
+              ? '<span>' + icon('calendar') + ' Dias marcados: <b>' + esc(r.route_days.slice(0, 8).map(ymdBrShort).join(', ') + (r.route_days.length > 8 ? ' +' + (r.route_days.length - 8) : '')) + '</b></span>'
+              : '')) +
+          ((r.planned_departure_at || r.departure_time) ? '<span>' + icon('clock') + ' Saída prevista: <b>' + esc(r.planned_departure_at ? F.fmtDateTime(r.planned_departure_at) : r.departure_time) + '</b></span>' : '') +
+          ((r.planned_return_at || r.return_time) ? '<span>' + icon('clock') + ' Retorno previsto: <b>' + esc(r.planned_return_at ? F.fmtDateTime(r.planned_return_at) : r.return_time) + '</b></span>' : '') +
           '<span>' + icon('calendar') + ' Vinculada em ' + esc(F.fmtDateTime(r.created_at)) + '</span>' +
           (r.started_at ? '<span>' + icon('clock') + ' Iniciada em ' + esc(F.fmtDateTime(r.started_at)) + '</span>' : '') +
           (r.completed_at ? '<span>' + icon('check-circle') + ' Concluída em ' + esc(F.fmtDateTime(r.completed_at)) + '</span>' : '') +
@@ -1277,78 +1281,167 @@
     }).join('') + '</div>';
   }
 
-  function routeDateInput(v) {
-    if (!v) return '';
-    const m = String(v).match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
-    return m ? m[1] + 'T' + m[2] : '';
+  function routeDateParts(v) {
+    const m = String(v || '').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
+    return m ? { date: m[1], time: m[2] } : { date: '', time: '' };
   }
-
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function ymdToday() {
+    const d = new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function ymdBr(ymd) {
+    const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : ymd;
+  }
+  function ymdBrShort(ymd) {
+    const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? m[3] + '/' + m[2] : ymd;
+  }
+  function timeOneHourLater(hm) {
+    if (!/^\d{2}:\d{2}$/.test(hm || '')) return '01:00';
+    const [h, m] = hm.split(':').map(Number);
+    const total = h * 60 + m + 60;
+    if (total >= 24 * 60) return '23:59';
+    return pad2(Math.floor(total / 60)) + ':' + pad2(total % 60);
+  }
+  function defaultRouteCalTimes() {
+    const d = new Date();
+    const dep = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    return { dep: dep, ret: timeOneHourLater(dep) };
+  }
+  function daysInMonthOf(ym) {
+    const [y, m] = String(ym || '').split('-').map(Number);
+    if (!y || !m) return [];
+    const total = new Date(y, m, 0).getDate();
+    const out = [];
+    for (let d = 1; d <= total; d++) out.push(ym + '-' + pad2(d));
+    return out;
+  }
   let routeCalView = null;
+  const routeCal = { mode: 'manual', selected: new Set() };
+  const ROUTE_CAL_NOTE_PREFIX = 'Rota marcada:';
+
   function routeMonthOfDate(v) {
     const m = String(v || '').match(/^(\d{4})-(\d{2})/);
     return m ? m[1] + '-' + m[2] : '';
   }
+  function routeCalSelectedDays() { return Array.from(routeCal.selected).sort(); }
+  function routeCalFullMonth() {
+    const days = routeCalSelectedDays();
+    if (!days.length) return '';
+    const ym = days[0].slice(0, 7);
+    if (!days.every((d) => d.slice(0, 7) === ym)) return '';
+    return days.length === daysInMonthOf(ym).length ? ym : '';
+  }
+  function setRouteCalNote(line) {
+    const el = $('rtNotes');
+    if (!el) return;
+    const lines = String(el.value || '').split('\n').filter((l) => !l.trim().startsWith(ROUTE_CAL_NOTE_PREFIX));
+    if (line) lines.unshift(line);
+    el.value = lines.join('\n').trim();
+  }
+  function updateRouteCalModeUI() {
+    const isManual = routeCal.mode === 'manual';
+    if ($('rtCalendar')) $('rtCalendar').classList.toggle('cal-neutral', isManual);
+    ['rtManualDates', 'rtManualReturn'].forEach((id) => { if ($(id)) $(id).classList.toggle('cal-neutral', !isManual); });
+    if ($('rtCalHint')) $('rtCalHint').textContent = isManual
+      ? 'Datas e horários informados manualmente: o calendário está neutralizado (clique em um dia para usar o calendário).'
+      : 'Calendário ativo: os campos de data e horário acima estão neutralizados. Clique nos dias para marcar quantos dias quiser (ou use “Marcar mês inteiro”).';
+  }
+  function activateManualMode() {
+    if (routeCal.mode === 'manual') return;
+    routeCal.mode = 'manual';
+    routeCal.selected.clear();
+    $('rtMonth').value = '';
+    setRouteCalNote('');
+    updateRouteCalModeUI();
+    renderRouteCalendar();
+  }
+  function activateCalendarMode() {
+    if (routeCal.mode === 'calendar') return;
+    routeCal.mode = 'calendar';
+    ['rtDepartureDate', 'rtDepartureTime', 'rtReturnDate', 'rtReturnTime'].forEach((id) => { if ($(id)) $(id).value = ''; });
+    updateRouteCalModeUI();
+  }
+  function routeCalSummaryLine(days) {
+    const depT = $('rtCalDepTime').value || defaultRouteCalTimes().dep;
+    const retT = $('rtCalRetTime').value || defaultRouteCalTimes().ret;
+    const list = days.map(ymdBr).join(', ');
+    return ROUTE_CAL_NOTE_PREFIX + ' ' + list + ' (' + days.length + (days.length === 1 ? ' dia' : ' dias') + ') · Horário: ' + depT + ' às ' + retT;
+  }
+  function syncRouteCalendar() {
+    const days = routeCalSelectedDays();
+    $('rtMonth').value = routeCalFullMonth();
+    const pickedEl = $('rtCalPicked');
+    if (pickedEl) {
+      pickedEl.textContent = days.length ? (days.length + (days.length === 1 ? ' dia marcado' : ' dias marcados')) : 'Nenhum dia marcado';
+      pickedEl.classList.toggle('on', days.length > 0);
+    }
+    if (routeCal.mode === 'calendar') setRouteCalNote(days.length ? routeCalSummaryLine(days) : '');
+    renderRouteCalendar();
+  }
+  function ensureRouteCalView() {
+    if (routeCalView && routeCalView.year) return;
+    const firstDay = routeCalSelectedDays()[0] || '';
+    const base = (firstDay ? firstDay.slice(0, 7) : '') || $('rtMonth').value || routeMonthOfDate($('rtDepartureDate').value) || new Date().toISOString().slice(0, 7);
+    const [by, bm] = base.split('-').map(Number);
+    routeCalView = { year: by, month: bm || (new Date().getMonth() + 1) };
+  }
   function renderRouteCalendar() {
     const daysEl = $('rtCalDays');
     if (!daysEl) return;
-    if (!routeCalView || !routeCalView.year) {
-      const base = $('rtMonth').value || routeMonthOfDate($('rtDepartureAt').value) || new Date().toISOString().slice(0, 7);
-      const [by, bm] = base.split('-').map(Number);
-      routeCalView = { year: by, month: bm || (new Date().getMonth() + 1) };
-    }
+    ensureRouteCalView();
     const y = routeCalView.year, m = routeCalView.month;
-    const curYm = y + '-' + String(m).padStart(2, '0');
-    const picked = $('rtMonth').value || '';
+    const curYm = y + '-' + pad2(m);
     $('rtCalTitle').textContent = routeMonthLabel(curYm);
-    const pickedEl = $('rtCalPicked');
-    pickedEl.textContent = picked ? (picked === curYm ? 'Mês inteiro marcado' : 'Mês marcado: ' + routeMonthLabel(picked)) : '';
-    pickedEl.classList.toggle('on', !!picked && picked === curYm);
+    const today = ymdToday();
     const firstDay = new Date(y, m - 1, 1).getDay();
-    const daysInMonth = new Date(y, m, 0).getDate();
-    const marked = picked === curYm;
+    const total = new Date(y, m, 0).getDate();
     let html = '';
     for (let i = 0; i < firstDay; i++) html += '<span class="route-cal-day empty" aria-hidden="true"></span>';
-    for (let d = 1; d <= daysInMonth; d++) {
-      html += '<button type="button" class="route-cal-day' + (marked ? ' marked' : '') + '" data-day="' + d + '" title="Marcar mês inteiro: ' + esc(routeMonthLabel(curYm)) + '">' + d + '</button>';
+    for (let d = 1; d <= total; d++) {
+      const ymd = curYm + '-' + pad2(d);
+      const marked = routeCal.selected.has(ymd);
+      html += '<button type="button" class="route-cal-day' + (marked ? ' marked' : '') + (ymd === today ? ' today' : '') + '" data-date="' + ymd + '" aria-pressed="' + (marked ? 'true' : 'false') + '" title="' + ymdBr(ymd) + '">' + d + '</button>';
     }
     daysEl.innerHTML = html;
   }
   function shiftRouteCalendar(delta) {
-    if (!routeCalView || !routeCalView.year) {
-      const base = $('rtMonth').value || routeMonthOfDate($('rtDepartureAt').value) || new Date().toISOString().slice(0, 7);
-      const [by, bm] = base.split('-').map(Number);
-      routeCalView = { year: by, month: bm || (new Date().getMonth() + 1) };
-    }
+    ensureRouteCalView();
     let m = routeCalView.month + delta, y = routeCalView.year;
     if (m < 1) { m = 12; y -= 1; } else if (m > 12) { m = 1; y += 1; }
     routeCalView = { year: y, month: m };
     renderRouteCalendar();
   }
-  function markRouteMonth(ym) {
-    const m = String(ym || '').match(/^(\d{4})-(\d{2})$/);
-    if (!m) return;
-    const y = Number(m[1]), mo = Number(m[2]);
-    const lastDay = new Date(y, mo, 0).getDate();
-    const lastStr = String(lastDay).padStart(2, '0');
-    $('rtMonth').value = m[1] + '-' + m[2];
-    $('rtDepartureAt').value = m[1] + '-' + m[2] + '-01T00:00';
-    $('rtReturnAt').value = m[1] + '-' + m[2] + '-' + lastStr + 'T23:59';
-    routeCalView = { year: y, month: mo };
-    renderRouteCalendar();
+  function toggleRouteCalDay(ymd) {
+    activateCalendarMode();
+    if (routeCal.selected.has(ymd)) routeCal.selected.delete(ymd);
+    else routeCal.selected.add(ymd);
+    syncRouteCalendar();
   }
-  function clearRouteMonth() {
-    $('rtMonth').value = '';
-    $('rtDepartureAt').value = '';
-    $('rtReturnAt').value = '';
-    renderRouteCalendar();
+  function markRouteMonthSelection() {
+    ensureRouteCalView();
+    activateCalendarMode();
+    const ym = routeCalView.year + '-' + pad2(routeCalView.month);
+    const all = daysInMonthOf(ym);
+    const hasAll = all.every((d) => routeCal.selected.has(d));
+    if (hasAll) all.forEach((d) => routeCal.selected.delete(d));
+    else all.forEach((d) => routeCal.selected.add(d));
+    syncRouteCalendar();
   }
-  function currentRouteCalMonth() {
-    if (!routeCalView || !routeCalView.year) {
-      const base = $('rtMonth').value || routeMonthOfDate($('rtDepartureAt').value) || new Date().toISOString().slice(0, 7);
-      const [by, bm] = base.split('-').map(Number);
-      routeCalView = { year: by, month: bm || (new Date().getMonth() + 1) };
-    }
-    return routeCalView.year + '-' + String(routeCalView.month).padStart(2, '0');
+  function clearRouteCalSelection() {
+    if (routeCal.mode !== 'calendar') return;
+    routeCal.selected.clear();
+    syncRouteCalendar();
+  }
+  function onRouteCalTimeInput() {
+    activateCalendarMode();
+    if (!routeCal.selected.size) routeCal.selected.add(ymdToday());
+    syncRouteCalendar();
+  }
+  function onManualRouteInput() {
+    activateManualMode();
   }
 
   async function openRouteModal(route) {
@@ -1365,12 +1458,49 @@
     $('rtOrigin').value = editing ? (route.origin || '') : '';
     $('rtDestination').value = editing ? (route.destination || '') : '';
     $('rtTotalKm').value = editing && route.total_distance_km != null ? Number(route.total_distance_km) : '';
-    $('rtDepartureAt').value = editing ? routeDateInput(route.planned_departure_at) : '';
-    $('rtReturnAt').value = editing ? routeDateInput(route.planned_return_at) : '';
-    $('rtMonth').value = editing && route.route_month ? route.route_month : '';
-    routeCalView = null;
-    renderRouteCalendar();
+    const depParts = editing ? routeDateParts(route.planned_departure_at) : { date: '', time: '' };
+    const retParts = editing ? routeDateParts(route.planned_return_at) : { date: '', time: '' };
+    $('rtDepartureDate').value = depParts.date;
+    $('rtDepartureTime').value = depParts.time;
+    $('rtReturnDate').value = retParts.date;
+    $('rtReturnTime').value = retParts.time;
     $('rtNotes').value = editing ? (route.notes || '') : '';
+    $('rtMonth').value = '';
+    routeCal.selected.clear();
+    routeCalView = null;
+    const defTimes = defaultRouteCalTimes();
+    $('rtCalDepTime').value = depParts.time || defTimes.dep;
+    $('rtCalRetTime').value = retParts.time || defTimes.ret;
+    let calDays = [];
+    if (editing && Array.isArray(route.route_days) && route.route_days.length) calDays = route.route_days.slice();
+    else if (editing && route.route_month) calDays = daysInMonthOf(route.route_month);
+    const manualHasDates = !!(depParts.date || retParts.date);
+    if (calDays.length) {
+      calDays.forEach((d) => routeCal.selected.add(d));
+      routeCal.mode = 'calendar';
+      ['rtDepartureDate', 'rtDepartureTime', 'rtReturnDate', 'rtReturnTime'].forEach((fid) => { $(fid).value = ''; });
+      const first = calDays.slice().sort()[0];
+      const [fy, fm] = first.split('-').map(Number);
+      routeCalView = { year: fy, month: fm };
+      updateRouteCalModeUI();
+      syncRouteCalendar();
+    } else if (editing && manualHasDates) {
+      routeCal.mode = 'manual';
+      updateRouteCalModeUI();
+      renderRouteCalendar();
+    } else {
+      const today = ymdToday();
+      routeCal.selected.add(today);
+      const [ty, tm] = today.split('-').map(Number);
+      routeCalView = { year: ty, month: tm };
+      const t = defaultRouteCalTimes();
+      $('rtCalDepTime').value = t.dep;
+      $('rtCalRetTime').value = t.ret;
+      routeCal.mode = 'calendar';
+      ['rtDepartureDate', 'rtDepartureTime', 'rtReturnDate', 'rtReturnTime'].forEach((fid) => { $(fid).value = ''; });
+      updateRouteCalModeUI();
+      syncRouteCalendar();
+    }
     const currentDriverId = editing && route.driver_id ? route.driver_id : '';
     $('rtDriver').innerHTML = '<option value="">Sem motorista vinculado</option><option value="">Carregando motoristas…</option>';
     F.openOverlay($('routeModal'));
@@ -1403,9 +1533,24 @@
     const driverId = $('rtDriver').value || null;
     const title = $('rtTitle').value.trim(), origin = $('rtOrigin').value.trim(), destination = $('rtDestination').value.trim();
     const totalKmRaw = ($('rtTotalKm').value || '').trim();
-    const plannedDepartureAt = $('rtDepartureAt').value || null;
-    const plannedReturnAt = $('rtReturnAt').value || null;
-    const routeMonth = $('rtMonth').value || null;
+    let plannedDepartureAt = null, plannedReturnAt = null, routeMonth = null, routeDays = null;
+    if (routeCal.mode === 'calendar') {
+      const days = routeCalSelectedDays();
+      const depT = $('rtCalDepTime').value || defaultRouteCalTimes().dep;
+      const retT = $('rtCalRetTime').value || defaultRouteCalTimes().ret;
+      routeDays = days.length ? days : null;
+      routeMonth = routeCalFullMonth() || null;
+      plannedDepartureAt = days.length ? days[0] + 'T' + depT : null;
+      plannedReturnAt = days.length ? days[days.length - 1] + 'T' + retT : null;
+      setRouteCalNote(days.length ? routeCalSummaryLine(days) : '');
+    } else {
+      const depDate = $('rtDepartureDate').value || '';
+      const depTime = $('rtDepartureTime').value || '00:00';
+      const retDate = $('rtReturnDate').value || '';
+      const retTime = $('rtReturnTime').value || '23:59';
+      plannedDepartureAt = depDate ? depDate + 'T' + depTime : null;
+      plannedReturnAt = retDate ? retDate + 'T' + retTime : null;
+    }
     const notes = $('rtNotes').value.trim();
     if (title.length < 2) { showAlert(msg, 'Informe um título para a rota.'); return; }
     if (origin.length < 2) { showAlert(msg, 'Informe a origem da rota.'); return; }
@@ -1424,7 +1569,7 @@
       method: editingId ? 'PATCH' : 'POST',
       body: {
         driver_id: driverId, title, origin, destination,
-        totalDistanceKm, routeMonth,
+        totalDistanceKm, routeMonth, routeDays,
         plannedDepartureAt, plannedReturnAt,
         notes: notes || null
       }
@@ -2497,11 +2642,17 @@
     $('routeForm').addEventListener('submit', saveRoute);
     $('rtCalPrev').addEventListener('click', () => shiftRouteCalendar(-1));
     $('rtCalNext').addEventListener('click', () => shiftRouteCalendar(1));
-    $('rtCalMonthBtn').addEventListener('click', () => markRouteMonth(currentRouteCalMonth()));
-    $('rtCalClearBtn').addEventListener('click', clearRouteMonth);
+    $('rtCalMonthBtn').addEventListener('click', markRouteMonthSelection);
+    $('rtCalClearBtn').addEventListener('click', clearRouteCalSelection);
+    $('rtCalDepTime').addEventListener('change', onRouteCalTimeInput);
+    $('rtCalRetTime').addEventListener('change', onRouteCalTimeInput);
+    ['rtDepartureDate', 'rtDepartureTime', 'rtReturnDate', 'rtReturnTime'].forEach((id) => {
+      $(id).addEventListener('input', onManualRouteInput);
+      $(id).addEventListener('change', onManualRouteInput);
+    });
     $('rtCalDays').addEventListener('click', (e) => {
-      const day = e.target.closest('.route-cal-day[data-day]');
-      if (day) markRouteMonth(currentRouteCalMonth());
+      const day = e.target.closest('.route-cal-day[data-date]');
+      if (day) toggleRouteCalDay(day.getAttribute('data-date'));
     });
 
     // multas

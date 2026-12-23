@@ -196,6 +196,7 @@ CREATE TABLE IF NOT EXISTS routes (
   route_path     VARCHAR(500) NULL,
   total_distance_km DECIMAL(10,2) NULL,
   route_month    CHAR(7) NULL,
+  route_days     TEXT NULL,
   planned_departure_at DATETIME NULL,
   planned_return_at DATETIME NULL,
   departure_time TIME NULL,
