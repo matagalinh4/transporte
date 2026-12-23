@@ -71,7 +71,7 @@
     overview: null,
     fineDriverId: null,
     statusDrivers: [], statusDriverId: null,
-    activityDrivers: [], activityVehicles: [], activityRoutes: [], activityDriverId: null,
+    activityDrivers: [], activityVehicles: [], activityRoutes: [], activityDriverId: null, activityPreferredVehicleId: null,
     reportsInited: false, activeReport: 'summary', entityCache: {},
     pollTimer: null, refreshing: false
   };
@@ -159,7 +159,7 @@
     state.queue = []; state.queueLoaded = false; state.drivers = []; state.driversLoaded = false;
     state.reviewers = []; state.reviewersLoaded = false; state.userPreselect = null;
     state.routes = []; state.routesLoaded = false; state.occurrences = []; state.occurrencesLoaded = false; state.overview = null;
-    state.activityDrivers = []; state.activityVehicles = []; state.activityRoutes = []; state.activityDriverId = null;
+    state.activityDrivers = []; state.activityVehicles = []; state.activityRoutes = []; state.activityDriverId = null; state.activityPreferredVehicleId = null;
     state.editingId = null; state.inspectId = null; state.checkup = {}; state.inspectNotes = '';
     state.reportsInited = false; state.activeReport = 'summary'; state.entityCache = {};
     closeUserMenu();
@@ -582,17 +582,24 @@
     $('vehiclesList').innerHTML = '<div class="veh-list">' + list.map(vehListItem).join('') + '</div>';
   }
 
+  function vehicleActivityBadge(v) {
+    if (!v.activity_state_key || !v.activity_state) return '';
+    return '<span class="badge ' + esc(v.activity_state_key) + '" title="Status de atividade">' + esc(v.activity_state) + '</span>';
+  }
+
   function vehListItem(v) {
     const cur = Number(v.current_odometer) || 0;
     const linked = v.assigned_driver_name
       ? '<span>' + icon('user') + ' ' + esc(v.assigned_driver_name) + '</span>' : '';
     const route = v.current_route
       ? '<span>' + icon('route') + ' ' + esc(v.current_route) + '</span>' : '';
+    const act = v.activity_state_key
+      ? '<span class="veh-activity"><span class="veh-activity-label">Status:</span>' + vehicleActivityBadge(v) + '</span>' : '';
     return '<button type="button" class="veh-item" data-veh-id="' + esc(v.id) + '">' +
       '<span class="veh-item-ico">' + icon('truck') + '</span>' +
       '<span class="veh-item-copy">' +
         '<span class="veh-item-top"><span class="veh-plate">' + esc(v.plate) + '</span>' +
-        '<span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span></span>' +
+        '<span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span>' + act + '</span>' +
         '<span class="veh-model" style="display:block">' + esc(v.brand) + ' ' + esc(v.model) + ' · ' + esc(v.year) + '</span>' +
         '<span class="veh-meta"><span>' + icon('gauge', 'i-sm') + ' ' + F.fmtKm(cur) + '</span>' + linked + route + '</span>' +
       '</span>' + icon('chevron-right', 'veh-chev') + '</button>';
@@ -611,7 +618,9 @@
     const meterCls = due ? ' due' : (warn ? ' warn' : '');
     const revLabel = due ? 'Revisão vencida' : 'Próxima revisão em ' + F.fmtKm(rem);
     $('vehDetailTitle').textContent = 'Veículo ' + v.plate;
-    $('vehDetailSub').innerHTML = esc(v.brand) + ' ' + esc(v.model) + ' · ' + esc(v.year) + ' · <span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span>';
+    $('vehDetailSub').innerHTML = esc(v.brand) + ' ' + esc(v.model) + ' · ' + esc(v.year) +
+      ' · <span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span>' +
+      (v.activity_state_key ? ' · <span class="badge ' + esc(v.activity_state_key) + '">' + esc(v.activity_state) + '</span>' : '');
     let locHtml = '<span class="val">—</span>';
     if (v.last_lat != null && v.last_lng != null) {
       const url = 'https://www.google.com/maps?q=' + encodeURIComponent(v.last_lat + ',' + v.last_lng);
@@ -621,7 +630,10 @@
     $('vehDetailBody').innerHTML =
       '<div class="veh-detail-hero"><span class="plate-box"><span class="plate-country">BRASIL</span>' + esc(v.plate) + '</span>' +
         '<div class="veh-detail-model">' + esc(v.brand) + ' ' + esc(v.model) + ' · ' + esc(v.year) + '</div>' +
-        '<span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span>' +
+        '<div class="veh-detail-status-row">' +
+          '<span class="veh-status-item"><small>Situação</small><span class="badge ' + esc(v.status) + '">' + esc(STATUS[v.status] || v.status) + '</span></span>' +
+          (v.activity_state_key ? '<span class="veh-status-item"><small>Status de atividade</small>' + vehicleActivityBadge(v) + '</span>' : '') +
+        '</div>' +
         '<div class="veh-detail-odo">' + icon('gauge') + ' ' + F.fmtInt(cur) + ' <small>km</small></div>' +
       '</div>' +
       '<div class="veh-detail-rev"><div class="rev-line' + (due ? ' due' : '') + '"><span>' + esc(revLabel) + '</span><b>' + pct + '%</b></div>' +
@@ -635,10 +647,11 @@
         box('clock', 'Marco de revisão', '<span class="val">' + F.fmtKm(last) + '<small>Intervalo: ' + F.fmtKm(thr) + '</small></span>') +
       '</div>';
     const admin = state.role === 'ADMIN';
-    const canReview = (admin || state.role === 'REVIEWER') && v.status === 'AVAILABLE';
+    const canReview = (admin || state.role === 'REVIEWER') && v.status === 'AVAILABLE' && v.activity_state_key !== 'EM_TRANSITO';
     let actions = '';
-    if (admin) actions += '<button class="btn" type="button" data-veh-action="edit" data-id="' + esc(v.id) + '">' + icon('edit', 'i-sm') + ' Editar veículo</button>';
-    if (canReview) actions += '<button class="btn btn-secondary" type="button" data-veh-action="review" data-id="' + esc(v.id) + '">' + icon('shield', 'i-sm') + ' Enviar para revisão</button>';
+    if (admin) actions += '<button class="btn btn-highlight" type="button" data-veh-action="activity" data-id="' + esc(v.id) + '" title="Atividade do motorista">' + icon('car', 'i-sm') + ' Atividade</button>';
+    if (admin) actions += '<button class="btn btn-secondary" type="button" data-veh-action="edit" data-id="' + esc(v.id) + '">' + icon('edit', 'i-sm') + ' Editar veículo</button>';
+    if (canReview) actions += '<button class="btn btn-secondary" type="button" data-veh-action="review" data-id="' + esc(v.id) + '" title="Enviar veículo para revisão (Revisor)">' + icon('shield', 'i-sm') + ' Revisão</button>';
     if (admin && v.status === 'AVAILABLE') actions += '<button class="btn btn-danger-soft" type="button" data-veh-action="inactivate" data-id="' + esc(v.id) + '">' + icon('power', 'i-sm') + ' Inativar veículo</button>';
     if (admin && v.status === 'INACTIVE') actions += '<button class="btn btn-secondary" type="button" data-veh-action="activate" data-id="' + esc(v.id) + '">' + icon('rotate-ccw', 'i-sm') + ' Reativar veículo</button>';
     actions += '<button class="btn btn-secondary" type="button" data-veh-action="close">' + icon('arrow-left', 'i-sm') + ' Voltar à lista</button>';
@@ -1566,20 +1579,31 @@
     const stateLabel = d.activity_state || 'Livre';
     box.classList.remove('hidden');
 
-    const curId = d.assigned_vehicle_id || '';
+    const linkedVehicleId = d.assigned_vehicle_id || '';
+    let curId = linkedVehicleId;
+    if (state.activityPreferredVehicleId) {
+      const prefId = state.activityPreferredVehicleId;
+      const pv = state.activityVehicles.find((x) => x.id === prefId);
+      if (pv) {
+        const linkedToOther = pv.assigned_driver_name && pv.assigned_driver_name !== d.name;
+        const allowed = pv.id === linkedVehicleId || (pv.status === 'AVAILABLE' && !linkedToOther);
+        if (allowed) curId = prefId;
+      }
+      state.activityPreferredVehicleId = null;
+    }
     const opts = ['<option value="">— Sem veículo vinculado —</option>'];
     state.activityVehicles.forEach((v) => {
       const linkedToOther = v.assigned_driver_name && v.assigned_driver_name !== d.name;
-      const allowed = v.id === curId || (v.status === 'AVAILABLE' && !linkedToOther);
+      const allowed = v.id === linkedVehicleId || (v.status === 'AVAILABLE' && !linkedToOther);
       let suffix = '';
-      if (v.id === curId) suffix = ' (vinculado)';
+      if (v.id === linkedVehicleId) suffix = ' (vinculado)';
       else if (linkedToOther) suffix = ' — vinculado a ' + v.assigned_driver_name;
       else if (v.status !== 'AVAILABLE') suffix = ' — ' + (STATUS[v.status] || v.status);
       opts.push('<option value="' + esc(v.id) + '"' + (allowed ? '' : ' disabled') + '>' + esc(v.plate + ' ' + v.brand + ' ' + v.model + suffix) + '</option>');
     });
     $('atVehicle').innerHTML = opts.join('');
     $('atVehicle').value = curId;
-    $('atUnlink').classList.toggle('hidden', !curId);
+    $('atUnlink').classList.toggle('hidden', !linkedVehicleId);
 
     // Rota vinculada: usa a rota da atividade ou, se ainda não definida, a rota determinada do motorista.
     const routes = state.activityRoutes || [];
@@ -1618,8 +1642,9 @@
       (curRoute ? '<span>· Rota: <b>' + esc(curRoute.title) + '</b></span>' : '<span>· Sem rota vinculada</span>') +
       (depVal || retVal ? '<span>· Saída: <b>' + esc(depVal ? F.fmtDateTime(depVal) : '—') + '</b> · Previsão retorno: <b>' + esc(retVal ? F.fmtDateTime(retVal) : '—') + '</b></span>' : '');
   }
-  async function openActivityModal(driver) {
+  async function openActivityModal(driver, opts) {
     state.activityDriverId = driver ? driver.id : null;
+    state.activityPreferredVehicleId = opts && opts.vehicleId ? opts.vehicleId : null;
     hideAlert($('atMsg'));
     $('atDriver').innerHTML = '<option value="">Carregando…</option>';
     $('atVehicle').innerHTML = '<option value="">Carregando…</option>';
@@ -1679,7 +1704,7 @@
     }
     if (state.tab === 'drivers') loadDrivers();
     if (state.role === 'ADMIN') loadRoutes(true);
-    loadOverview(true);
+    refreshVehicleViews();
   }
   async function saveActivity(e) {
     if (e) e.preventDefault();
@@ -2193,6 +2218,7 @@
 
     // tela Veículos (lista em cartões estilo motorista + detalhe)
     $('vehNewBtn').addEventListener('click', () => openVehicleModal(null));
+    $('vehActivityBtn').addEventListener('click', () => openActivityModal(null));
     $('vehShowListBtn').addEventListener('click', () => {
       $('vehSearch').value = '';
       $('vehStatus').value = '';
@@ -2220,6 +2246,11 @@
       const v = state.vehVehicles.find((x) => x.id === id) || findVehicle(id);
       if (!v) return;
       if (action === 'edit') { closeVehicleDetail(); openVehicleModal(v); return; }
+      if (action === 'activity') {
+        closeVehicleDetail();
+        openActivityModal(v.assigned_driver_id ? { id: v.assigned_driver_id } : null, { vehicleId: v.id });
+        return;
+      }
       closeVehicleDetail();
       await onFleetAction(action, id);
     });

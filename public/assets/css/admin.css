@@ -516,6 +516,12 @@ html.dark .badge.IMPEDIDO { background: #4a2c15; color: #fdba74; }
 .badge.EM_ATIVIDADE { background: var(--route-bg); color: var(--route-fg); }
 .badge.AUSENTE { background: var(--pend-bg); color: var(--pend-fg); }
 .badge.BLOQUEADO { background: var(--rev-bg); color: var(--rev-fg); }
+/* Status de atividade do veículo */
+.badge.EM_TRANSITO { background: var(--route-bg); color: var(--route-fg); }
+.badge.NAO_DISPONIVEL { background: var(--pend-bg); color: var(--pend-fg); }
+.badge.EM_REVISAO { background: var(--rev-bg); color: var(--rev-fg); }
+.badge.EM_MANUTENCAO { background: var(--maint-bg); color: var(--maint-fg); }
+.badge.FORA_DA_FROTA { background: var(--off-bg); color: var(--off-fg); }
 .btn-highlight {
   background: linear-gradient(135deg, #0fa6a8, #0a7d86);
   box-shadow: 0 8px 20px -8px rgba(12, 138, 146, .75), inset 0 1px rgba(255, 255, 255, .2);
@@ -574,6 +580,8 @@ html.dark .veh-item .veh-item-ico { color: var(--accent); }
 .veh-item .veh-item-ico .i { width: 24px; height: 24px; }
 .veh-item .veh-item-copy { flex: 1; min-width: 0; }
 .veh-item .veh-item-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.veh-activity { display: inline-flex; align-items: center; gap: 5px; }
+.veh-activity-label { font-size: 11px; font-weight: 650; color: var(--muted); }
 .veh-item .veh-plate { font-family: var(--font-mono); font-size: 18px; font-weight: 750; letter-spacing: .05em; }
 .veh-item .veh-model { color: var(--muted); font-size: 13px; margin-top: 3px; }
 .veh-item .veh-meta { display: flex; align-items: center; gap: 5px 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 8px; }
@@ -590,6 +598,9 @@ html.dark .veh-item .veh-item-ico { color: var(--accent); }
 }
 .veh-detail-hero .plate-box { font-size: 22px; padding: 8px 14px; margin-bottom: 8px; }
 .veh-detail-hero .veh-detail-model { color: var(--muted); font-size: 13.5px; margin: 4px 0 10px; }
+.veh-detail-status-row { display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; margin-bottom: 4px; }
+.veh-status-item { display: inline-flex; align-items: center; gap: 6px; }
+.veh-status-item small { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .veh-detail-odo { display: inline-flex; align-items: center; gap: 6px; font-size: 22px; font-weight: 750; letter-spacing: -.03em; margin-top: 8px; }
 .veh-detail-odo small { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
 .veh-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
