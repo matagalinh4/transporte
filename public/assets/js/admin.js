@@ -1285,6 +1285,11 @@
     const m = String(v || '').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
     return m ? { date: m[1], time: m[2] } : { date: '', time: '' };
   }
+  function routeDateInput(v) {
+    if (!v) return '';
+    const m = String(v).match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
+    return m ? m[1] + 'T' + m[2] : '';
+  }
   function pad2(n) { return String(n).padStart(2, '0'); }
   function ymdToday() {
     const d = new Date();
