@@ -1,6 +1,6 @@
 <?php
 /**
- * Rotas determinadas pelo administrativo e vinculadas ao motorista.
+ * Rotas determinadas pelo administrativo e vinculadas ao motorista (opcional).
  * Ao fazer check-in o motorista assume a rota determinada mais antiga ainda pendente.
  */
 class RouteController {
@@ -20,62 +20,153 @@ class RouteController {
         return ['ok' => true, 'value' => $m[1] . ' ' . $m[2] . ':00'];
     }
 
-    public static function create(array $b): void {
-        $u = Auth::requireRole('ADMIN');
+    /** Valida e monta os campos da rota (motorista é opcional). */
+    private static function buildPayload(array $b): array {
         $title = trim((string)($b['title'] ?? ''));
         $origin = trim((string)($b['origin'] ?? ''));
         $destination = trim((string)($b['destination'] ?? ''));
         $notes = isset($b['notes']) && trim((string)$b['notes']) !== '' ? trim((string)$b['notes']) : null;
         $routePath = isset($b['routePath']) && trim((string)$b['routePath']) !== '' ? trim((string)$b['routePath']) : null;
-        $departureTime = isset($b['departureTime']) && $b['departureTime'] !== '' && $b['departureTime'] !== null ? (string)$b['departureTime'] : null;
-        $returnTime = isset($b['returnTime']) && $b['returnTime'] !== '' && $b['returnTime'] !== null ? (string)$b['returnTime'] : null;
-        $driverId = trim((string)($b['driver_id'] ?? ''));
+        $driverId = isset($b['driver_id']) && $b['driver_id'] !== '' && $b['driver_id'] !== null ? trim((string)$b['driver_id']) : null;
 
         $totalDistanceKm = null;
         if (isset($b['totalDistanceKm']) && $b['totalDistanceKm'] !== '' && $b['totalDistanceKm'] !== null) {
             if (!is_numeric($b['totalDistanceKm']) || (float)$b['totalDistanceKm'] < 0 || (float)$b['totalDistanceKm'] > 100000) {
-                http_response_code(422); echo json_encode(['error' => 'Percurso total inválido (use um valor entre 0 e 100.000 km)']); return;
+                return ['status' => 422, 'error' => 'Percurso total inválido (use um valor entre 0 e 100.000 km)'];
             }
             $totalDistanceKm = round((float)$b['totalDistanceKm'], 2);
         }
         $plannedDep = self::normalizeDateTime($b['plannedDepartureAt'] ?? null);
-        if (!$plannedDep['ok']) { http_response_code(422); echo json_encode(['error' => 'Data/hora de saída inválida']); return; }
+        if (!$plannedDep['ok']) return ['status' => 422, 'error' => 'Data/hora de saída inválida'];
         $plannedRet = self::normalizeDateTime($b['plannedReturnAt'] ?? null);
-        if (!$plannedRet['ok']) { http_response_code(422); echo json_encode(['error' => 'Data/hora de retorno inválida']); return; }
+        if (!$plannedRet['ok']) return ['status' => 422, 'error' => 'Data/hora de retorno inválida'];
         if ($plannedDep['value'] !== null && $plannedRet['value'] !== null && $plannedRet['value'] < $plannedDep['value']) {
-            http_response_code(422); echo json_encode(['error' => 'Data/hora de retorno não pode ser anterior à data/hora de saída']); return;
+            return ['status' => 422, 'error' => 'Data/hora de retorno não pode ser anterior à data/hora de saída'];
         }
 
-        if (!Validate::text($title, 2, 120)) { http_response_code(422); echo json_encode(['error' => 'Informe um título para a rota (2 a 120 caracteres)']); return; }
-        if (!Validate::text($origin, 2, 160)) { http_response_code(422); echo json_encode(['error' => 'Informe a origem (2 a 160 caracteres)']); return; }
-        if (!Validate::text($destination, 2, 160)) { http_response_code(422); echo json_encode(['error' => 'Informe o destino (2 a 160 caracteres)']); return; }
-        if ($notes !== null && !Validate::text($notes, 1, 500)) { http_response_code(422); echo json_encode(['error' => 'Observações muito longas (máximo 500 caracteres)']); return; }
-        if ($routePath !== null && !Validate::text($routePath, 1, 500)) { http_response_code(422); echo json_encode(['error' => 'Percurso muito longo (máximo 500 caracteres)']); return; }
-        if ($departureTime !== null && !Validate::timeHm($departureTime)) { http_response_code(422); echo json_encode(['error' => 'Horário de saída inválido (use HH:MM)']); return; }
-        if ($returnTime !== null && !Validate::timeHm($returnTime)) { http_response_code(422); echo json_encode(['error' => 'Horário de retorno inválido (use HH:MM)']); return; }
-        if ($driverId === '') { http_response_code(422); echo json_encode(['error' => 'Selecione o motorista']); return; }
+        if (!Validate::text($title, 2, 120)) return ['status' => 422, 'error' => 'Informe um título para a rota (2 a 120 caracteres)'];
+        if (!Validate::text($origin, 2, 160)) return ['status' => 422, 'error' => 'Informe a origem (2 a 160 caracteres)'];
+        if (!Validate::text($destination, 2, 160)) return ['status' => 422, 'error' => 'Informe o destino (2 a 160 caracteres)'];
+        if ($notes !== null && !Validate::text($notes, 1, 500)) return ['status' => 422, 'error' => 'Observações muito longas (máximo 500 caracteres)'];
+        if ($routePath !== null && !Validate::text($routePath, 1, 500)) return ['status' => 422, 'error' => 'Percurso muito longo (máximo 500 caracteres)'];
 
+        if ($driverId !== null) {
+            $pdo = Database::pdo();
+            $dst = $pdo->prepare("SELECT id, status, activity_status FROM users WHERE id = ? AND role = 'DRIVER'");
+            $dst->execute([$driverId]);
+            $driver = $dst->fetch();
+            if (!$driver) return ['status' => 404, 'error' => 'Motorista não encontrado'];
+            if ($driver['status'] !== 'ACTIVE') return ['status' => 409, 'error' => 'O motorista precisa estar ativo para receber rotas'];
+            if (!DriverController::canDrive($driver['activity_status'] ?? 'ATIVO')) {
+                return ['status' => 409, 'error' => 'Motorista está com status "' . DriverController::activityLabel($driver['activity_status'] ?? 'ATIVO') . '" e não pode receber rotas'];
+            }
+        }
+
+        return ['data' => [
+            'title' => $title, 'origin' => $origin, 'destination' => $destination,
+            'notes' => $notes, 'routePath' => $routePath, 'driverId' => $driverId,
+            'totalDistanceKm' => $totalDistanceKm,
+            'plannedDepartureAt' => $plannedDep['value'], 'plannedReturnAt' => $plannedRet['value'],
+        ]];
+    }
+
+    public static function create(array $b): void {
+        $u = Auth::requireRole('ADMIN');
+        $p = self::buildPayload($b);
+        if (isset($p['error'])) { http_response_code($p['status'] ?? 422); echo json_encode(['error' => $p['error']]); return; }
+        $d = $p['data'];
         $pdo = Database::pdo();
-        $dst = $pdo->prepare("SELECT id, status, activity_status FROM users WHERE id = ? AND role = 'DRIVER'");
-        $dst->execute([$driverId]);
-        $driver = $dst->fetch();
-        if (!$driver) { http_response_code(404); echo json_encode(['error' => 'Motorista não encontrado']); return; }
-        if ($driver['status'] !== 'ACTIVE') { http_response_code(409); echo json_encode(['error' => 'O motorista precisa estar ativo para receber rotas']); return; }
-        if (!DriverController::canDrive($driver['activity_status'] ?? 'ATIVO')) {
-            http_response_code(409); echo json_encode(['error' => 'Motorista está com status "' . DriverController::activityLabel($driver['activity_status'] ?? 'ATIVO') . '" e não pode receber rotas']); return;
-        }
-
         $id = Database::uuid();
         $pdo->prepare(
-            'INSERT INTO routes (id, title, origin, destination, notes, route_path, total_distance_km, planned_departure_at, planned_return_at, departure_time, return_time, driver_id, assigned_by_id, status)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+            'INSERT INTO routes (id, title, origin, destination, notes, route_path, total_distance_km, planned_departure_at, planned_return_at, driver_id, assigned_by_id, status)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
         )->execute([
-            $id, $title, $origin, $destination, $notes, $routePath,
-            $totalDistanceKm, $plannedDep['value'], $plannedRet['value'],
-            $departureTime, $returnTime, $driverId, $u['sub'], 'ASSIGNED',
+            $id, $d['title'], $d['origin'], $d['destination'], $d['notes'], $d['routePath'],
+            $d['totalDistanceKm'], $d['plannedDepartureAt'], $d['plannedReturnAt'],
+            $d['driverId'], $u['sub'], 'ASSIGNED',
         ]);
         http_response_code(201);
         echo json_encode(['id' => $id, 'status' => 'ASSIGNED']);
+    }
+
+    public static function update(string $id, array $b): void {
+        Auth::requireRole('ADMIN');
+        $pdo = Database::pdo();
+        $p = self::buildPayload($b);
+        if (isset($p['error'])) { http_response_code($p['status'] ?? 422); echo json_encode(['error' => $p['error']]); return; }
+        $d = $p['data'];
+        try {
+            $pdo->beginTransaction();
+            $st = $pdo->prepare('SELECT status FROM routes WHERE id = ? FOR UPDATE');
+            $st->execute([$id]);
+            $route = $st->fetch();
+            if (!$route) { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Rota não encontrada']); return; }
+            if (!in_array($route['status'], ['ASSIGNED', 'SUSPENDED'], true)) {
+                $pdo->rollBack(); http_response_code(409);
+                echo json_encode(['error' => 'Só é possível editar rotas determinadas ou suspensas']); return;
+            }
+            $pdo->prepare(
+                'UPDATE routes
+                    SET title = ?, origin = ?, destination = ?, notes = ?, total_distance_km = ?,
+                        planned_departure_at = ?, planned_return_at = ?, driver_id = ?
+                  WHERE id = ?'
+            )->execute([
+                $d['title'], $d['origin'], $d['destination'], $d['notes'], $d['totalDistanceKm'],
+                $d['plannedDepartureAt'], $d['plannedReturnAt'], $d['driverId'], $id,
+            ]);
+            $pdo->commit();
+            echo json_encode(['id' => $id, 'status' => $route['status'], 'updated' => true]);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            http_response_code(500); echo json_encode(['error' => 'Falha ao atualizar rota']);
+        }
+    }
+
+    /** Alterna a rota entre determinada (ASSIGNED) e suspensa (SUSPENDED). */
+    public static function suspend(string $id): void {
+        Auth::requireRole('ADMIN');
+        $pdo = Database::pdo();
+        try {
+            $pdo->beginTransaction();
+            $st = $pdo->prepare('SELECT status FROM routes WHERE id = ? FOR UPDATE');
+            $st->execute([$id]);
+            $route = $st->fetch();
+            if (!$route) { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Rota não encontrada']); return; }
+            if ($route['status'] === 'ASSIGNED') $new = 'SUSPENDED';
+            elseif ($route['status'] === 'SUSPENDED') $new = 'ASSIGNED';
+            else {
+                $pdo->rollBack(); http_response_code(409);
+                echo json_encode(['error' => 'Somente rotas determinadas ou suspensas podem ser suspensas/reativadas']); return;
+            }
+            $pdo->prepare('UPDATE routes SET status = ? WHERE id = ?')->execute([$new, $id]);
+            $pdo->commit();
+            echo json_encode(['id' => $id, 'status' => $new]);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            http_response_code(500); echo json_encode(['error' => 'Falha ao alterar suspensão da rota']);
+        }
+    }
+
+    public static function delete(string $id): void {
+        Auth::requireRole('ADMIN');
+        $pdo = Database::pdo();
+        try {
+            $pdo->beginTransaction();
+            $st = $pdo->prepare('SELECT status FROM routes WHERE id = ? FOR UPDATE');
+            $st->execute([$id]);
+            $route = $st->fetch();
+            if (!$route) { $pdo->rollBack(); http_response_code(404); echo json_encode(['error' => 'Rota não encontrada']); return; }
+            if ($route['status'] === 'IN_PROGRESS') {
+                $pdo->rollBack(); http_response_code(409);
+                echo json_encode(['error' => 'Não é possível apagar uma rota em andamento']); return;
+            }
+            $pdo->prepare('DELETE FROM routes WHERE id = ?')->execute([$id]);
+            $pdo->commit();
+            echo json_encode(['id' => $id, 'deleted' => true]);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            http_response_code(500); echo json_encode(['error' => 'Falha ao apagar rota']);
+        }
     }
 
     public static function list(): void {
@@ -92,9 +183,9 @@ class RouteController {
                     r.driver_id, u.name AS driver_name,
                     r.vehicle_id, v.plate, v.brand, v.model, r.trip_id
                FROM routes r
-               JOIN users u ON u.id = r.driver_id
+               LEFT JOIN users u ON u.id = r.driver_id
                LEFT JOIN vehicles v ON v.id = r.vehicle_id
-              ORDER BY FIELD(r.status,'IN_PROGRESS','ASSIGNED','COMPLETED','CANCELED'), r.created_at DESC
+              ORDER BY FIELD(r.status,'IN_PROGRESS','ASSIGNED','SUSPENDED','COMPLETED','CANCELED'), r.created_at DESC
               LIMIT 200"
         )->fetchAll();
         echo json_encode(['routes' => $rows]);

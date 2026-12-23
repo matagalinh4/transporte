@@ -7,8 +7,8 @@
 <title>Controle de Frota</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230c8a92'/%3E%3Cpath d='M14 40h5V22H11v18h3Zm4 0h10V22H18v18Zm22 0h4a2 2 0 0 0 2-2v-5l-6-6h-7v13h3m-1 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm10 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script>try{if(localStorage.getItem('fleet_theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
-<link rel="stylesheet" href="/assets/css/base.css?v=2.2.9">
-<link rel="stylesheet" href="/assets/css/admin.css?v=2.2.9">
+<link rel="stylesheet" href="/assets/css/base.css?v=2.3.0">
+<link rel="stylesheet" href="/assets/css/admin.css?v=2.3.0">
 </head>
 <body class="admin">
 
@@ -369,7 +369,7 @@
             <div>
               <div class="eyebrow">Determinação administrativa</div>
               <h2>Rotas</h2>
-              <p class="section-note">Determine rotas para os motoristas. Ao fazer check-in, o motorista assume a rota determinada mais antiga.</p>
+              <p class="section-note">Determine rotas para os motoristas ou crie rotas sem vínculo. Ao fazer check-in, o motorista assume a rota determinada mais antiga (primeiro as vinculadas a ele, depois as sem motorista).</p>
             </div>
             <div class="page-actions">
               <span class="meta" id="routesCount"></span>
@@ -656,14 +656,14 @@
   <div id="routeModal" class="overlay hidden">
     <form class="modal" id="routeForm" novalidate>
       <div class="modal-head">
-        <div><h3 id="routeTitle">Nova rota</h3><div class="sub">A rota ficará vinculada ao motorista escolhido até a conclusão da viagem.</div></div>
+        <div><h3 id="routeTitle">Nova rota</h3><div class="sub" id="rtSub">Vincule a rota a um motorista ou deixe sem vínculo para ser assumida no check-in.</div></div>
         <button class="modal-close" id="rtClose" type="button" aria-label="Fechar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
       <div class="modal-body">
         <div class="field">
-          <label for="rtDriver">Motorista</label>
-          <select id="rtDriver" required><option value="">Carregando motoristas…</option></select>
-          <div class="field-hint">Somente motoristas ativos podem receber rotas.</div>
+          <label for="rtDriver">Motorista (opcional)</label>
+          <select id="rtDriver"><option value="">Sem motorista vinculado</option></select>
+          <div class="field-hint">Opcional. Sem motorista, a rota fica sem vínculo e pode ser assumida no check-in ou vinculada depois pela edição.</div>
         </div>
         <div class="field">
           <label for="rtTitle">Título da rota</label>
@@ -748,7 +748,7 @@
 
   <div id="toastRoot" class="toast-container" aria-live="polite"></div>
 
-  <script src="/assets/js/core.js?v=2.2.9"></script>
-  <script src="/assets/js/admin.js?v=2.2.9"></script>
+  <script src="/assets/js/core.js?v=2.3.0"></script>
+  <script src="/assets/js/admin.js?v=2.3.0"></script>
 </body>
 </html>

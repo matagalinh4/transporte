@@ -113,13 +113,15 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 - **Panorama em tempo real** (dashboard): motorista em movimento (com base na velocidade/deslocamento
   das localizações recentes), motorista com o carro parado, motoristas sem carro e carros sem
   motorista (disponíveis), com nomes/placas.
-- **Rotas determinadas pelo administrativo**: aba **Rotas** → “Nova rota” vincula a rota a um
-  motorista ativo (título, origem, destino e, **opcionalmente**, **Percurso Total (Km)**,
-  **Dia e horário de saída** e **Data e horário de retorno**). O motorista vê a rota na área dele com
-  percurso total e data/hora previstas; ao fazer check-in a rota
-  pendente mais antiga é vinculada à viagem automaticamente, aparecendo em rota (sugerindo a
-  quilometragem total e os horários previstos nos campos opcionais da viagem), e é concluída no
-  checklist de retorno (ou devolvida se a saída for reprovada).
+- **Rotas determinadas pelo administrativo**: aba **Rotas** → “Nova rota” cria a rota com
+  título, origem, destino e, **opcionalmente**, motorista ativo (a rota pode ficar **sem motorista
+  vinculado**), **Percurso Total (Km)**, **Dia e horário de saída** e **Data e horário de retorno**.
+  Cada rota exibe os botões **Editar**, **Suspender** (ou **Reativar**, quando suspensa) e **Apagar**
+  (sempre na última posição; rotas em andamento não podem ser apagadas). O motorista vê na área dele
+  a rota vinculada a ele com percurso total e data/hora previstas; ao fazer check-in, assume a rota
+  pendente mais antiga (primeiro as vinculadas a ele, depois as rotas sem vínculo, que passam a ser
+  dele), aparecendo em rota (sugerindo a quilometragem total e os horários previstos nos campos
+  opcionais da viagem), e é concluída no checklist de retorno (ou devolvida se a saída for reprovada).
 - **Dados da rota em “Em rota” (opcionais)**: o motorista informa a **quilometragem da rota / distância
   (km)** e os **horários de saída e retorno** (HH:MM) na tela “Em rota” (botão “Salvar dados da rota”)
   e também no checklist de retorno. O horário de saída já vem sugerido com o início da viagem e pode
@@ -174,9 +176,11 @@ Não utiliza Composer, framework nem processo de build: basta publicar os arquiv
 | PATCH | `/occurrences/{id}/resolve` | ADMIN, REVIEWER | Marca ocorrência como resolvida |
 | GET/POST | `/fines` | DRIVER, ADMIN / ADMIN | Motorista lista as próprias multas; admin lista/registra (`driver_id`, `date`, `time`, `location`, `description`, `amount?`) |
 | PATCH | `/fines/{id}/acknowledge` | DRIVER | Motorista confirma ciência da multa |
-| GET/POST | `/routes` | ADMIN, REVIEWER / ADMIN | Lista rotas; cria rota determinada (`driver_id`, `title`, `origin`, `destination`; opcionais: `totalDistanceKm`, `plannedDepartureAt`, `plannedReturnAt` (data/hora), `notes`) |
+| GET/POST | `/routes` | ADMIN, REVIEWER / ADMIN | Lista rotas; cria rota determinada (`title`, `origin`, `destination`; opcionais: `driver_id` (vazio/null = sem motorista), `totalDistanceKm`, `plannedDepartureAt`, `plannedReturnAt` (data/hora), `notes`) |
+| PATCH/DELETE | `/routes/{id}` | ADMIN | Edita os dados da rota determinada ou suspensa; `DELETE` apaga a rota (exceto em andamento) |
+| PATCH | `/routes/{id}/suspend` | ADMIN | Alterna a rota entre determinada e suspensa |
 | GET | `/routes/my` | DRIVER | Rotas determinadas pendentes do motorista |
-| PATCH | `/routes/{id}/cancel` | ADMIN | Cancela rota ainda não iniciada |
+| PATCH | `/routes/{id}/cancel` | ADMIN | Cancela rota ainda não iniciada (mantido por compatibilidade) |
 | GET | `/dashboard/overview` | ADMIN, REVIEWER | Panorama: em movimento, parado com carro, sem carro, carros sem motorista |
 | GET | `/reports/{tipo}` | ADMIN | Relatórios: `summary`, `by-driver`, `driver-ranking` (mais km), `driver-hours` (motoristas por horário), `fines` (multas; aceita `from`, `to`, `status=pending\|acknowledged`), `by-vehicle`, `by-hour`, `by-day`, `by-week`, `by-month`, `revisions`, `driver-vehicle`, `driver-detail`, `vehicle-detail`, `reviewer-detail` |
 
@@ -279,9 +283,10 @@ mysql -u fleet_app -p fleet < migrations/005_routes_schedule.sql
 mysql -u fleet_app -p fleet < migrations/006_driver_status.sql
 mysql -u fleet_app -p fleet < migrations/007_profile_photo.sql
 mysql -u fleet_app -p fleet < migrations/008_driver_activity.sql
+mysql -u fleet_app -p fleet < migrations/009_routes_optional_driver_suspend.sql
 ```
 
-As oito migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
+As nove migrações são idempotentes e podem ser reaplicadas. A `002` adiciona as
 tabelas `occurrences`, `occurrence_media`, `fines` e `routes`; a `003` adiciona em `trips` as colunas
 opcionais `route_distance_km`, `departure_time` e `return_time`; a `004` adiciona em `routes` as colunas
 opcionais `route_path`, `departure_time` e `return_time`; a `005` adiciona em `routes`
@@ -291,7 +296,8 @@ previstas de saída e retorno); a `006` adiciona `users.activity_status` (padrã
 adiciona `users.avatar_path` (foto de perfil, armazenada em `public/uploads/avatars`); a `008` ajusta
 `users.activity_status` para as cinco opções de status da conta (convertendo antigo “Em atividade” em
 Ativo), passa `driver_status_history.start_date/end_date` para `DATETIME` e adiciona
-`users.assigned_vehicle_id`/`assigned_at` (vínculo do motorista ao veículo sem rota). Publique PHP, HTML e a pasta `assets`
+`users.assigned_vehicle_id`/`assigned_at` (vínculo do motorista ao veículo sem rota); a `009` permite
+`routes.driver_id` nulo (rota sem motorista) e adiciona o status `SUSPENDED` ao enum de status das rotas. Publique PHP, HTML e a pasta `assets`
 juntos, garanta que `public/uploads` seja gravável pelo Apache (ex.: `chown www-data` / `chmod 775`)
 e atualize a página que estiver aberta. Em instalações Docker, o `deploy/install-vps.sh` já ajusta a
 permissão e o `deploy/Dockerfile` eleva os limites de upload (`deploy/uploads.ini`). Os índices

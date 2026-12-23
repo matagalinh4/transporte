@@ -25,7 +25,7 @@
   const VST = { AVAILABLE: 'Disponível', IN_ROUTE: 'Em rota', MAINTENANCE: 'Manutenção', AWAITING_REVISION: 'Aguard. revisão', INACTIVE: 'Inativo' };
   const TST = { ACTIVE: 'Em andamento', COMPLETED: 'Concluída', ABORTED: 'Abortada' };
   const TAB_TITLES = { fleet: 'Dashboard', vehicles: 'Veículos', drivers: 'Motoristas', reviewers: 'Revisores', maint: 'Manutenção', routes: 'Rotas', occurrences: 'Ocorrências', reports: 'Relatórios' };
-  const ROUTE_STATUS = { ASSIGNED: 'Determinada', IN_PROGRESS: 'Em andamento', COMPLETED: 'Concluída', CANCELED: 'Cancelada' };
+  const ROUTE_STATUS = { ASSIGNED: 'Determinada', IN_PROGRESS: 'Em andamento', COMPLETED: 'Concluída', CANCELED: 'Cancelada', SUSPENDED: 'Suspensa' };
   const OCC_STATUS = { OPEN: 'Aberta', RESOLVED: 'Resolvida' };
   const ROLE_INTENT = {
     ADMIN: { label: 'Área Administrativa', icon: 'chart', sub: 'Acesso restrito ao administrador.' },
@@ -66,7 +66,7 @@
     reviewers: [], reviewersLoaded: false,
     userPreselect: null,
     inspectId: null, checkup: {}, inspectNotes: '',
-    routes: [], routesLoaded: false,
+    routes: [], routesLoaded: false, routeEditingId: null,
     occurrences: [], occurrencesLoaded: false,
     overview: null,
     fineDriverId: null,
@@ -1207,22 +1207,37 @@
     if (badge) { badge.textContent = pending; badge.classList.toggle('hidden', !pending); }
   }
 
+  function routeDriverText(r) {
+    return r.driver_id && r.driver_name ? esc(r.driver_name) : 'Sem motorista';
+  }
+
   function renderRoutes() {
     const list = state.routes;
     $('routesCount').textContent = list.length ? list.length + (list.length === 1 ? ' rota' : ' rotas') : '';
     if (!list.length) {
-      $('routes').innerHTML = emptyState('route', 'Nenhuma rota determinada', 'Use “Nova rota” para determinar uma rota a um motorista. Ela será vinculada automaticamente ao check-in dele.');
+      $('routes').innerHTML = emptyState('route', 'Nenhuma rota determinada', 'Use “Nova rota” para determinar uma rota a um motorista ou criar uma rota sem vínculo. No check-in o motorista assume a rota determinada mais antiga.');
       return;
     }
     $('routes').innerHTML = '<div class="route-list">' + list.map((r) => {
-      const side = r.status === 'ASSIGNED'
-        ? '<button class="btn btn-danger-soft btn-sm" type="button" data-route-action="cancel" data-id="' + esc(r.id) + '">' + icon('x', 'i-sm') + ' Cancelar</button>'
-        : '';
+      const id = esc(r.id);
+      const editable = r.status === 'ASSIGNED' || r.status === 'SUSPENDED';
+      const canSuspend = r.status === 'ASSIGNED' || r.status === 'SUSPENDED';
+      const canDelete = r.status !== 'IN_PROGRESS';
+      let side = '';
+      if (editable) side += '<button class="btn btn-secondary btn-sm" type="button" data-route-action="edit" data-id="' + id + '">' + icon('edit', 'i-sm') + ' Editar</button>';
+      if (canSuspend) {
+        side += r.status === 'ASSIGNED'
+          ? '<button class="btn btn-secondary btn-sm" type="button" data-route-action="suspend" data-id="' + id + '">' + icon('circle-slash', 'i-sm') + ' Suspender</button>'
+          : '<button class="btn btn-secondary btn-sm" type="button" data-route-action="suspend" data-id="' + id + '">' + icon('undo', 'i-sm') + ' Reativar</button>';
+      }
+      if (canDelete) side += '<button class="btn btn-danger-soft btn-sm" type="button" data-route-action="delete" data-id="' + id + '">' + icon('trash', 'i-sm') + ' Apagar</button>';
+      const unassigned = !(r.driver_id && r.driver_name);
       return '<article class="route-item"><div class="route-ico">' + icon('route') + '</div><div class="route-main">' +
-        '<div class="route-top"><strong>' + esc(r.title) + '</strong><span class="badge ' + esc(r.status) + '">' + esc(ROUTE_STATUS[r.status] || r.status) + '</span></div>' +
+        '<div class="route-top"><strong>' + esc(r.title) + '</strong><span class="badge ' + esc(r.status) + '">' + esc(ROUTE_STATUS[r.status] || r.status) + '</span>' +
+          (unassigned ? '<span class="badge free">Sem vínculo</span>' : '') + '</div>' +
         '<div class="route-path">' + icon('map-pin') + esc(r.origin) + icon('arrow-right') + icon('map-pin') + esc(r.destination) + '</div>' +
         '<div class="route-meta">' +
-          '<span>' + icon('user') + ' Motorista: <b>' + esc(r.driver_name) + '</b></span>' +
+          '<span>' + icon('user') + ' Motorista: <b>' + routeDriverText(r) + '</b></span>' +
           (r.plate ? '<span>' + icon('truck') + ' Veículo: <b>' + esc(r.plate) + '</b></span>' : '') +
           (r.total_distance_km != null ? '<span>' + icon('gauge') + ' Percurso total: <b>' + esc(F.fmtKmExact(r.total_distance_km)) + '</b></span>' : '') +
           ((r.planned_departure_at || r.departure_time) ? '<span>' + icon('clock') + ' Saída prevista: <b>' + esc(r.planned_departure_at ? F.fmtDateTime(r.planned_departure_at) : r.departure_time) + '</b></span>' : '') +
@@ -1236,39 +1251,64 @@
     }).join('') + '</div>';
   }
 
-  async function openRouteModal() {
+  function routeDateInput(v) {
+    if (!v) return '';
+    const m = String(v).match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
+    return m ? m[1] + 'T' + m[2] : '';
+  }
+
+  async function openRouteModal(route) {
+    const editing = !!route;
+    state.routeEditingId = editing ? route.id : null;
     state.routeDrivers = [];
     hideAlert($('rtMsg'));
-    $('rtTitle').value = '';
-    $('rtOrigin').value = '';
-    $('rtDestination').value = '';
-    $('rtTotalKm').value = '';
-    $('rtDepartureAt').value = '';
-    $('rtReturnAt').value = '';
-    $('rtNotes').value = '';
-    $('rtDriver').innerHTML = '<option value="">Carregando motoristas…</option>';
+    $('routeTitle').textContent = editing ? 'Editar rota' : 'Nova rota';
+    $('rtSub').textContent = editing
+      ? 'Altere os dados da rota e o motorista vinculado (ou deixe sem motorista).'
+      : 'Vincule a rota a um motorista ou deixe sem vínculo para ser assumida no check-in.';
+    $('rtSave').textContent = editing ? 'Salvar alterações' : 'Determinar rota';
+    $('rtTitle').value = editing ? (route.title || '') : '';
+    $('rtOrigin').value = editing ? (route.origin || '') : '';
+    $('rtDestination').value = editing ? (route.destination || '') : '';
+    $('rtTotalKm').value = editing && route.total_distance_km != null ? Number(route.total_distance_km) : '';
+    $('rtDepartureAt').value = editing ? routeDateInput(route.planned_departure_at) : '';
+    $('rtReturnAt').value = editing ? routeDateInput(route.planned_return_at) : '';
+    $('rtNotes').value = editing ? (route.notes || '') : '';
+    const currentDriverId = editing && route.driver_id ? route.driver_id : '';
+    $('rtDriver').innerHTML = '<option value="">Sem motorista vinculado</option><option value="">Carregando motoristas…</option>';
     F.openOverlay($('routeModal'));
     const r = await api('/users?role=DRIVER');
     if (r.status === 401) return;
-    if (!r.ok) { $('rtDriver').innerHTML = '<option value="">(erro ao carregar)</option>'; return; }
-    const active = ((r.data && r.data.users) || []).filter((d) => d.status === 'ACTIVE');
-    $('rtDriver').innerHTML = active.length
-      ? '<option value="">— selecione —</option>' + active.map((d) => '<option value="' + esc(d.id) + '">' + esc(d.name) + ' (' + esc(d.email) + ')</option>').join('')
-      : '<option value="">(nenhum motorista ativo)</option>';
+    if (!r.ok) {
+      if (currentDriverId) $('rtDriver').innerHTML = '<option value="">Sem motorista vinculado</option><option value="' + esc(currentDriverId) + '" selected>' + esc(route.driver_name || 'Motorista atual') + '</option>';
+      else $('rtDriver').innerHTML = '<option value="">Sem motorista vinculado</option><option value="">(erro ao carregar motoristas)</option>';
+      return;
+    }
+    const all = (r.data && r.data.users) || [];
+    const active = all.filter((d) => d.status === 'ACTIVE');
+    let opts = '<option value="">Sem motorista vinculado</option>' +
+      active.map((d) => '<option value="' + esc(d.id) + '">' + esc(d.name) + ' (' + esc(d.email) + ')</option>').join('');
+    if (currentDriverId && !active.some((d) => d.id === currentDriverId)) {
+      const cur = all.find((d) => d.id === currentDriverId);
+      opts += '<option value="' + esc(currentDriverId) + '">' + esc(cur ? cur.name + ' (' + (DSTATUS[cur.status] || cur.status || 'inativo') + ')' : (route.driver_name || 'Motorista atual')) + '</option>';
+    }
+    if (!active.length && !currentDriverId) opts += '<option value="" disabled>(nenhum motorista ativo)</option>';
+    $('rtDriver').innerHTML = opts;
+    $('rtDriver').value = currentDriverId || '';
   }
-  function closeRouteModal() { F.closeOverlay($('routeModal')); }
+  function closeRouteModal() { state.routeEditingId = null; F.closeOverlay($('routeModal')); }
 
   async function saveRoute(e) {
     if (e) e.preventDefault();
     const msg = $('rtMsg');
     hideAlert(msg);
-    const driverId = $('rtDriver').value;
+    const editingId = state.routeEditingId;
+    const driverId = $('rtDriver').value || null;
     const title = $('rtTitle').value.trim(), origin = $('rtOrigin').value.trim(), destination = $('rtDestination').value.trim();
     const totalKmRaw = ($('rtTotalKm').value || '').trim();
     const plannedDepartureAt = $('rtDepartureAt').value || null;
     const plannedReturnAt = $('rtReturnAt').value || null;
     const notes = $('rtNotes').value.trim();
-    if (!driverId) { showAlert(msg, 'Selecione o motorista que receberá a rota.'); return; }
     if (title.length < 2) { showAlert(msg, 'Informe um título para a rota.'); return; }
     if (origin.length < 2) { showAlert(msg, 'Informe a origem da rota.'); return; }
     if (destination.length < 2) { showAlert(msg, 'Informe o destino da rota.'); return; }
@@ -1282,8 +1322,8 @@
       showAlert(msg, 'A data/hora de retorno não pode ser anterior à data/hora de saída.'); return;
     }
     setLoading($('rtSave'), true);
-    const r = await api('/routes', {
-      method: 'POST',
+    const r = await api(editingId ? '/routes/' + editingId : '/routes', {
+      method: editingId ? 'PATCH' : 'POST',
       body: {
         driver_id: driverId, title, origin, destination,
         totalDistanceKm,
@@ -1293,25 +1333,46 @@
     });
     setLoading($('rtSave'), false);
     if (r.status === 401) return;
-    if (!r.ok) { showAlert(msg, r.data.error || 'Erro ao determinar rota.'); return; }
+    if (!r.ok) { showAlert(msg, r.data.error || (editingId ? 'Erro ao atualizar rota.' : 'Erro ao determinar rota.')); return; }
     closeRouteModal();
-    toast('Rota determinada e vinculada ao motorista.', 'success');
+    if (editingId) toast('Rota atualizada.', 'success');
+    else if (driverId) toast('Rota determinada e vinculada ao motorista.', 'success');
+    else toast('Rota criada sem motorista vinculado.', 'success');
     loadRoutes(true);
   }
 
-  async function cancelRoute(id) {
+  async function suspendRoute(id) {
+    const route = state.routes.find((x) => x.id === id);
+    if (!route) return;
+    const suspending = route.status === 'ASSIGNED';
+    const ok = await confirmDialog({
+      title: suspending ? 'Suspender rota' : 'Reativar rota',
+      message: suspending
+        ? 'Suspender a rota “' + route.title + '”? Ela não será assumida no check-in enquanto estiver suspensa.'
+        : 'Reativar a rota “' + route.title + '”? Ela volta a ficar determinada para check-in.',
+      confirmText: suspending ? 'Suspender' : 'Reativar'
+    });
+    if (!ok) return;
+    const r = await api('/routes/' + id + '/suspend', { method: 'PATCH' });
+    if (r.status === 401) return;
+    if (!r.ok) return toast(r.data.error || 'Erro ao alterar suspensão da rota.', 'error');
+    toast(r.data.status === 'SUSPENDED' ? 'Rota suspensa.' : 'Rota reativada.', 'success');
+    loadRoutes(true);
+  }
+
+  async function deleteRoute(id) {
     const route = state.routes.find((x) => x.id === id);
     if (!route) return;
     const ok = await confirmDialog({
-      title: 'Cancelar rota',
-      message: 'Cancelar a rota “' + route.title + '” determinada para ' + route.driver_name + '?',
-      confirmText: 'Cancelar rota', cancelText: 'Manter'
+      title: 'Apagar rota',
+      message: 'Apagar definitivamente a rota “' + route.title + '” (' + (route.driver_id && route.driver_name ? 'motorista ' + route.driver_name : 'sem motorista') + ')? Esta ação não pode ser desfeita.',
+      confirmText: 'Apagar', cancelText: 'Manter', danger: true
     });
     if (!ok) return;
-    const r = await api('/routes/' + id + '/cancel', { method: 'PATCH' });
+    const r = await api('/routes/' + id, { method: 'DELETE' });
     if (r.status === 401) return;
-    if (!r.ok) return toast(r.data.error || 'Erro ao cancelar rota.', 'error');
-    toast('Rota cancelada.', 'success');
+    if (!r.ok) return toast(r.data.error || 'Erro ao apagar rota.', 'error');
+    toast('Rota apagada.', 'success');
     loadRoutes(true);
   }
 
@@ -2206,10 +2267,17 @@
 
     // rotas
     $('refreshRoutesBtn').addEventListener('click', () => loadRoutes());
-    $('newRouteBtn').addEventListener('click', openRouteModal);
+    $('newRouteBtn').addEventListener('click', () => openRouteModal(null));
     $('routes').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-route-action="cancel"]');
-      if (btn) cancelRoute(btn.getAttribute('data-id'));
+      const btn = e.target.closest('[data-route-action]');
+      if (!btn) return;
+      const action = btn.getAttribute('data-route-action');
+      const id = btn.getAttribute('data-id');
+      if (action === 'edit') {
+        const route = state.routes.find((x) => x.id === id);
+        if (route) openRouteModal(route);
+      } else if (action === 'suspend') suspendRoute(id);
+      else if (action === 'delete') deleteRoute(id);
     });
     $('routeModal').addEventListener('click', (e) => { if (e.target === $('routeModal')) closeRouteModal(); });
     $('routeModal').addEventListener('overlay-close', closeRouteModal);

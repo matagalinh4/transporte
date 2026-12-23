@@ -59,7 +59,7 @@ if ($isMultipart) {
 if ($method === 'GET' && $path === '/health') {
     $db = false;
     try { Database::pdo()->query('SELECT 1'); $db = true; } catch (Throwable $e) {}
-    echo json_encode(['ok' => true, 'db' => $db, 'version' => '2.2.9']);
+    echo json_encode(['ok' => true, 'db' => $db, 'version' => '2.3.0']);
     exit;
 }
 if ($method === 'POST' && $path === '/auth/register')      { AuthController::register($body); exit; }
@@ -92,6 +92,8 @@ if ($method === 'GET'  && count($seg) === 2 && $seg[0] === 'reports') { ReportCo
 /* ---------- 2 segmentos ---------- */
 if ($method === 'PATCH' && count($seg) === 2 && $seg[0] === 'vehicles') { VehicleController::update($seg[1], $body); exit; }
 if ($method === 'PATCH' && count($seg) === 2 && $seg[0] === 'users')    { UserController::update($seg[1], $body); exit; }
+if ($method === 'PATCH' && count($seg) === 2 && $seg[0] === 'routes')   { RouteController::update($seg[1], $body); exit; }
+if ($method === 'DELETE' && count($seg) === 2 && $seg[0] === 'routes')  { RouteController::delete($seg[1]); exit; }
 
 /* ---------- 3 segmentos ---------- */
 if ($method === 'GET'   && count($seg) === 3 && $seg[0] === 'vehicles'   && $seg[2] === 'inspection')  { ReviewerController::inspection($seg[1]); exit; }
@@ -111,6 +113,7 @@ if ($method === 'GET'   && count($seg) === 3 && $seg[0] === 'drivers'    && $seg
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'occurrences' && $seg[2] === 'resolve')    { OccurrenceController::resolve($seg[1]); exit; }
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'fines'      && $seg[2] === 'acknowledge') { FineController::acknowledge($seg[1]); exit; }
 if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'routes'     && $seg[2] === 'cancel')      { RouteController::cancel($seg[1]); exit; }
+if ($method === 'PATCH' && count($seg) === 3 && $seg[0] === 'routes'     && $seg[2] === 'suspend')     { RouteController::suspend($seg[1]); exit; }
 
 http_response_code(404);
 echo json_encode(['error' => 'Rota não encontrada']);

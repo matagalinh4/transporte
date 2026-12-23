@@ -460,6 +460,9 @@ html.dark .pano-card.cars .pano-n { color: var(--accent); }
 .badge.IN_PROGRESS { background: var(--route-bg); color: var(--route-fg); }
 .badge.COMPLETED { background: var(--ok-bg); color: var(--ok-fg); }
 .badge.CANCELED { background: var(--off-bg); color: var(--off-fg); }
+.badge.SUSPENDED { background: var(--maint-bg); color: var(--maint-fg); }
+.badge.free { background: var(--accent-soft); color: var(--accent-strong); }
+html.dark .badge.free { color: var(--accent); }
 
 .cnh-line { display: block; font-size: 11.5px; margin-top: 3px; color: var(--muted); font-weight: 550; }
 .cnh-line.warn { color: var(--rev-fg); font-weight: 650; }

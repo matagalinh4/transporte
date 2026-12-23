@@ -47,13 +47,19 @@ class TripController {
             $pdo->prepare('UPDATE users SET assigned_vehicle_id = ?, assigned_at = NOW() WHERE id = ?')
                 ->execute([$b['vehicleId'], $u['sub']]);
 
-            // Vincula automaticamente a rota determinada pelo administrativo (a mais antiga pendente).
-            $rt = $pdo->prepare("SELECT id FROM routes WHERE driver_id = ? AND status = 'ASSIGNED' ORDER BY created_at ASC, id ASC LIMIT 1 FOR UPDATE");
-            $rt->execute([$u['sub']]);
+            // Vincula automaticamente a rota determinada pelo administrativo (a mais antiga pendente):
+            // prioriza as rotas vinculadas ao motorista e, se não houver, assume a mais antiga sem vínculo.
+            $rt = $pdo->prepare(
+                "SELECT id FROM routes
+                  WHERE status = 'ASSIGNED' AND (driver_id = ? OR driver_id IS NULL)
+                  ORDER BY (driver_id = ?) DESC, created_at ASC, id ASC
+                  LIMIT 1 FOR UPDATE"
+            );
+            $rt->execute([$u['sub'], $u['sub']]);
             $routeId = $rt->fetchColumn();
             if ($routeId) {
-                $pdo->prepare("UPDATE routes SET status = 'IN_PROGRESS', trip_id = ?, vehicle_id = ?, started_at = NOW() WHERE id = ?")
-                    ->execute([$tripId, $b['vehicleId'], $routeId]);
+                $pdo->prepare("UPDATE routes SET status = 'IN_PROGRESS', trip_id = ?, vehicle_id = ?, started_at = NOW(), driver_id = COALESCE(driver_id, ?) WHERE id = ?")
+                    ->execute([$tripId, $b['vehicleId'], $u['sub'], $routeId]);
             }
 
             $pdo->commit();
